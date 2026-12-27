@@ -6,7 +6,7 @@ import { TrailSender, TrailReceiver } from './trail-sync.js';
 // what the host reports. To make up for the way there and back, guests move
 // their own curve ahead with their latest steering; the host's word is final.
 
-const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser'];
+const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal'];
 const COUNTDOWN = 3000;
 const MAX_PREDICTION = 500;
 const MAX_COASTING = 250;     // how long other curves drive on without news
@@ -552,10 +552,11 @@ export class ClientSession {
       let right = !!(steer & 2);
       if (player.has('reverse')) [left, right] = [right, left];
       if (player.has('nosteer')) left = right = false;
-      if (player.has('sharp') && !player.has('nosteer')) {
+      const corner = player.cornerAngle();
+      if (corner && !player.has('nosteer')) {
         if (own || !bits) {
-          if (left && !sharpLeft) player.angle -= Math.PI / 2;
-          if (right && !sharpRight) player.angle += Math.PI / 2;
+          if (left && !sharpLeft) player.angle -= corner;
+          if (right && !sharpRight) player.angle += corner;
         }
         sharpLeft = left;
         sharpRight = right;

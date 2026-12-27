@@ -15,9 +15,9 @@ const SQRT2 = Math.SQRT2;
 
 // How much each power-up is worth collecting.
 const ITEM_VALUE = {
-  'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'eraser-self': 1.2,
+  'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'diagonal-self': .4, 'eraser-self': 1.2,
   'magnet-self': 1.2, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
-  'sharp-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, random: .6
+  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, random: .6
 };
 
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -58,8 +58,8 @@ export class BotBrain {
       state.time = 0;
     }
     let turn = state.plan ? this.actionAt(state.plan, state.time) : 0;
-    if (state.plan && player.has('sharp')) {
-      // Every press turns by 90 degrees at once, so press once per decision.
+    if (state.plan && player.cornerAngle()) {
+      // Every press turns by the whole corner at once, so press once per decision.
       const decision = this.decisionAt(state.plan, state.time);
       if (decision.index === 0 && state.plan.sharpDone) turn = 0;
       if (decision.index === 0 && turn) state.plan.sharpDone = state.time > dt * 2;
@@ -147,7 +147,7 @@ export class BotBrain {
     const left = key => Math.max(0, ((player.status[key] || 0) - now) / 1000); // seconds an effect still lasts
     const self = {
       player, now,
-      noSteer: left('nosteer'), sharp: left('sharp'), fast: left('speedMult'), slow: left('slowMult'),
+      noSteer: left('nosteer'), sharp: Math.max(left('sharp'), left('diagonal')), corner: player.cornerAngle(), fast: left('speedMult'), slow: left('slowMult'),
       fat: left('thicknessMult'), slim: left('slim'),
       // Effects that make trails or walls harmless; stop relying on them a little early.
       throughTrails: Math.max(left('ghost'), left('eraser'), left('magnet')) - .15,
@@ -262,7 +262,7 @@ export class BotBrain {
       x: route.x, y: route.y, angle: route.angle, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
       path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, safeUntil: route.safeUntil, dead: false
     };
-    if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * Math.PI / 2;
+    if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * self.corner;
     const immune = game.world.immuneMs / 1000;
     const steps = Math.round(hold / SIM_STEP);
     for (let i = 0; i < steps; i++) {
@@ -360,7 +360,7 @@ export class BotBrain {
   predictEnemy(enemy) {
     const { game } = this;
     const turn = (enemy.rightPressed ? 1 : 0) - (enemy.leftPressed ? 1 : 0);
-    const steering = enemy.has('nosteer') || enemy.has('sharp') ? 0 : enemy.has('reverse') ? -turn : turn;
+    const steering = enemy.has('nosteer') || enemy.cornerAngle() ? 0 : enemy.has('reverse') ? -turn : turn;
     let { x, y, angle } = enemy;
     const path = [{ x, y, t: 0 }];
     for (let t = SIM_STEP; t <= .9; t += SIM_STEP) {

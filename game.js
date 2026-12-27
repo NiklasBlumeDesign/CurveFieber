@@ -502,9 +502,10 @@ class Game {
     // Pimmel debuff: steering fully disabled, the curve only goes straight.
     if (player.has('nosteer')) left = right = false;
 
-    if (player.has('sharp') && !player.has('nosteer')) {
-      if (left && !player.lastSharpLeft) player.angle -= Math.PI / 2;
-      if (right && !player.lastSharpRight) player.angle += Math.PI / 2;
+    const corner = player.cornerAngle();
+    if (corner && !player.has('nosteer')) {
+      if (left && !player.lastSharpLeft) player.angle -= corner;
+      if (right && !player.lastSharpRight) player.angle += corner;
       player.lastSharpLeft = left;
       player.lastSharpRight = right;
     } else {
@@ -1032,7 +1033,7 @@ class Game {
       else if (player.has('reverse')) this.ctx.globalAlpha = 1;
       this.ctx.fillStyle = player.has('nosteer') ? '#CFCFCF' : player.has('reverse') ? '#3399FF' : '#FFE800';
       const tipR = player.thickness() / 2 * .8;
-      if (player.has('sharp')) {
+      if (player.cornerAngle()) {
         // Square cornering head, axis-aligned with the heading.
         this.ctx.save();
         this.ctx.translate(player.x, player.y);

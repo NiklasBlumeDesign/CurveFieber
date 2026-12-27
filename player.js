@@ -63,6 +63,10 @@ export class Player {
   gapLength() {
     return Math.max(10, this.thickness() * 2.5) * 1.07; // gaps 7% wider
   }
+  // Angle of one turn while a corner power-up is active, otherwise 0.
+  cornerAngle() {
+    return this.has('sharp') ? Math.PI / 2 : this.has('diagonal') ? Math.PI / 4 : 0;
+  }
   turnRate() {
     let rate = this.baseTurn;
     // Fast power-up: sharper cornering so the doubled speed keeps a manageable turn.

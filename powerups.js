@@ -7,6 +7,7 @@ export const POWER_TYPES = [
   { id: 'erase', name: 'Erase', border: '#00e640', kind: 'self', symbol: 'E', icon: './textures/fresh_canvas_blue_a.png' },
   { id: 'ghost', name: 'Ghost', border: '#00e640', kind: 'self', symbol: 'G', icon: './textures/invisible_green_a.png' },
   { id: 'sharp-self', name: 'Sharp Corners', border: '#00e640', kind: 'self', symbol: '90', icon: './textures/corner_green_a.png' },
+  { id: 'diagonal-self', name: '45° Corners', border: '#00e640', kind: 'self', symbol: '45', icon: './textures/corner45_green_a.png' },
   { id: 'eraser-self', name: 'Eraser', border: '#00e640', kind: 'self', symbol: '○', icon: './textures/eraser_green_a.png' },
   // Force field with linear falloff that repels other players' headings.
   { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', symbol: '◎', icon: './textures/magnet_green_a.png' },
@@ -18,6 +19,7 @@ export const POWER_TYPES = [
   { id: 'fat-enemies', name: 'Fat', border: '#ff2a2a', kind: 'enemy', symbol: 'O', icon: './textures/bigger_red_a.png' },
   { id: 'reverse-enemies', name: 'Reverse', border: '#ff2a2a', kind: 'enemy', symbol: '<>', icon: './textures/invert_red_a.png' },
   { id: 'sharp-enemies', name: 'Sharp', border: '#ff2a2a', kind: 'enemy', symbol: '90', icon: './textures/corner_red_a.png' },
+  { id: 'diagonal-enemies', name: 'Enemy 45°', border: '#ff2a2a', kind: 'enemy', symbol: '45', icon: './textures/corner45_red_a.png' },
   // Disables steering for all opponents (go straight only) for a short time.
   { id: 'no-steer-enemies', name: 'No Steering', border: '#ff2a2a', kind: 'enemy', symbol: '|', icon: './textures/pimmel_red_a.png' },
   { id: 'spawn-more', name: 'More', border: '#3399ff', kind: 'global', symbol: '+', icon: './textures/more_items_blue_a.png' },
@@ -109,6 +111,11 @@ export class PowerUpSystem {
     const until = this.game.now + duration * 1000;
     player.status[key] = Math.max(until, player.status[key]);
   }
+  // 90 and 45 degree corners replace each other: the newest one counts.
+  setCorners(player, key) {
+    delete player.status[key === 'sharp' ? 'diagonal' : 'sharp'];
+    this.setTimed(player, key, 5);
+  }
   apply(type, collector) {
     const now = this.game.now;
     if (type.id === 'speed-self') this.setTimed(collector, 'speedMult', 1.7);
@@ -121,7 +128,8 @@ export class PowerUpSystem {
     if (type.id === 'wall-self') this.setTimed(collector, 'wallpass', 5);
     if (type.id === 'eraser-self') this.setTimed(collector, 'eraser', 5);
     if (type.id === 'magnet-self') this.setTimed(collector, 'magnet', 3.5);
-    if (type.id === 'sharp-self') this.setTimed(collector, 'sharp', 5);
+    if (type.id === 'sharp-self') this.setCorners(collector, 'sharp');
+    if (type.id === 'diagonal-self') this.setCorners(collector, 'diagonal');
     if (type.id === 'random') {
       // Pick any other enabled power-up at random and apply it immediately.
       const pool = this.enabledTypes().filter(t => t.id !== 'random');
@@ -131,7 +139,8 @@ export class PowerUpSystem {
     if (type.id === 'slow-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'slowMult', 5));
     if (type.id === 'fat-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'thicknessMult', 5));
     if (type.id === 'reverse-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'reverse', 5));
-    if (type.id === 'sharp-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'sharp', 5));
+    if (type.id === 'sharp-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setCorners(p, 'sharp'));
+    if (type.id === 'diagonal-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setCorners(p, 'diagonal'));
     // Shorter than the other enemy debuffs: straight-line lockdown only.
     if (type.id === 'no-steer-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'nosteer', 1.25));
     if (type.id === 'spawn-more') this.spawn(3 + Math.floor(Math.random() * 2));
