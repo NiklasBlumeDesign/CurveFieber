@@ -260,6 +260,8 @@ body {
 .music-switch span { color: var(--gold); font-size: 20px; }
 .switch b { min-width: 26px; text-align: left; text-transform: uppercase; }
 #round-toggle-list { margin-bottom: 18px; }
+#fullscreen-row { display: flex; align-items: center; margin-top: 14px; color: #ccc; font-size: 15px; }
+#fullscreen-row.hidden { display: none; }
 #always-row { display: flex; align-items: center; margin: -4px 0 8px; color: #ccc; font-size: 15px; }
 #scoreboard {
   position: relative;
@@ -495,7 +497,7 @@ input { user-select: text; -webkit-user-select: text; }
     align-items: stretch;
   }
   .touch .shared-pads#game-screen {
-    grid-template: "far" minmax(0, 1fr) "score" auto "stage" auto "near" minmax(0, 1fr) / 100%;
+    grid-template: "far" minmax(0, 1fr) "score" 42px "stage" auto "menu" 42px "near" minmax(0, 1fr) / 100%;
   }
   .touch #game-canvas { width: min(100vw, calc(100vh - 230px)); width: min(100vw, calc(100dvh - 230px)); }
   .touch #scoreboard { grid-area: score; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; min-height: 52px; }
@@ -504,6 +506,18 @@ input { user-select: text; -webkit-user-select: text; }
   /* A long title grows to the left instead of taking room from the names. */
   .touch #song-button { justify-self: end; margin-left: -90px; }
   .touch .score-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+  /* Two sit opposite each other: the arena is exactly in the middle, with the points
+     above it and the buttons below it, and both have the same room to steer. */
+  .touch .shared-pads #game-canvas { width: min(100vw, calc(100vh - 264px)); width: min(100vw, calc(100dvh - 264px)); }
+  .touch .shared-pads #scoreboard { display: contents; }
+  .touch .shared-pads .goal-score { grid-area: score; z-index: 2; align-self: center; padding-left: 10px; pointer-events: none; }
+  .touch .shared-pads #score-list { grid-area: score; z-index: 2; align-self: center; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0 10px 0 86px; pointer-events: none; }
+  .touch .shared-pads #score-list.teams { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .touch .shared-pads .teams .score-row:not(.team-row) { display: none; }
+  .touch .shared-pads .game-options { grid-area: menu; z-index: 2; display: flex; align-items: center; justify-content: space-between; padding: 0 4px; }
+  .touch .shared-pads .game-option { min-height: 42px; }
+  .touch .shared-pads #song-button { min-height: 42px; margin: 0; }
+  .touch .shared-pads #exit-match { order: 1; }
   .touch .pad-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
   .touch .pad-strip.near { grid-area: near; }
   .touch .pad-strip.far { grid-area: far; transform: rotate(180deg); }
@@ -516,6 +530,7 @@ input { user-select: text; -webkit-user-select: text; }
   /* Sitting at the left end: the player's left hand is at the top. */
   .touch .pad-strip.near { grid-area: near; }
   .touch .pad-strip.far { grid-area: far; }
+  .touch .shared-pads .near .pad { justify-items: end; padding-right: 14px; }
   .touch .shared-pads .near .left svg { transform: rotate(90deg); }
   .touch .shared-pads .near .right svg { transform: rotate(-90deg); }
   .touch .shared-pads .far .left { order: 1; }
@@ -534,7 +549,8 @@ input { user-select: text; -webkit-user-select: text; }
   grid-auto-rows: 100%;
 }
 .touch .solo-pads .pad.active { background: none; }
-@media (orientation: portrait) { .touch .solo-pads .pad { align-items: end; padding-bottom: 40px; } }
+/* Down where the thumbs are, and clear of the points and buttons. */
+.touch .solo-pads .pad { align-items: end; padding-bottom: 40px; }
 @media (orientation: landscape) {
   .touch .solo-pads .pad.left { justify-items: start; padding-left: 40px; }
   .touch .solo-pads .pad.right { justify-items: end; padding-right: 40px; }

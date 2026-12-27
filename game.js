@@ -10,6 +10,7 @@ import { TouchControls, isTouchDevice } from './touch.js';
 import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
 import { HOLD, result, WinnerShow } from './winner.js';
+import { setUpFullscreen } from './fullscreen.js';
 import { BlackHoles } from './blackhole.js';
 import { LineGlow } from './glow.js';
 import { areFoes, assignTeams, sidesOf, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
@@ -60,6 +61,7 @@ class Game {
     this.ui = new UI((configs, enabled) => this.startMatch(configs, enabled));
     this.ui.lobbyPlayers = () => this.net ? this.net.lobbyPlayers?.() || [] : assignTeams(this.ui.players.filter(p => p.enabled), this.ui.pairing);
     this.ui.onTeams = () => this.net && this.online.showRoster();
+    setUpFullscreen(this.ui);
     this.ui.onMusic = () => this.updateMusic();
     this.ui.onSong = () => this.changeSong();
     this.showSong();
