@@ -97,6 +97,17 @@
         <canvas id="game-canvas" width="2048" height="2048"></canvas>
         <div id="round-name" class="round-name"></div>
         <div id="round-message" class="round-message"></div>
+        <div id="winner" class="hidden" role="status">
+          <div class="winner-card">
+            <svg viewBox="0 0 72 50" aria-hidden="true"><path d="M12 38L7 13L23 25L36 6L49 25L65 13L60 38ZM13 46H59"/></svg>
+            <small>Winner</small>
+            <strong class="winner-name"></strong>
+            <span class="winner-members"></span>
+            <em class="winner-verdict"></em>
+            <div class="winner-stats"><div><b></b>Points</div><div><b></b>Rounds won</div><div><b></b>Lead</div><div><b></b>Power-ups</div></div>
+            <p class="winner-hint"></p>
+          </div>
+        </div>
       </div>
       <aside id="scoreboard">
         <div class="goal-label">goal</div>
@@ -113,6 +124,7 @@
       </aside>
       <div id="touch-pads"></div>
       <div id="song-list" class="hidden"></div>
+      <canvas id="confetti" class="hidden" aria-hidden="true"></canvas>
     </section>
     <div class="status"><span id="ping"></span> <span id="version"></span></div>
   </main>

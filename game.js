@@ -9,6 +9,7 @@ import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
+import { HOLD, result, WinnerShow } from './winner.js';
 import { BlackHoles } from './blackhole.js';
 import { LineGlow } from './glow.js';
 import { areFoes, assignTeams, sidesOf, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
@@ -84,6 +85,8 @@ class Game {
     this.effects = [];
     this.sfxCount = { pickup: 0, crash: 0, win: 0, beep: 0, boom: 0, hole: 0, burst: 0 };
     this.special = new SpecialRounds(this);
+    this.winnerShow = new WinnerShow();
+    this.result = null;       // of the match, once it is won
     this.lineGlow = new LineGlow(this, LURE_RANGE);
     this.touch = new TouchControls(this);
     this.online = new Online(this);
@@ -116,6 +119,7 @@ class Game {
 
   // Space, a tap or controller A: begin the round / continue after it.
   advance() {
+    if (this.mode === 'matchover' && performance.now() - this.wonAt < HOLD) return;
     if (this.net) {
       this.net.advance();
       return;
@@ -158,7 +162,10 @@ class Game {
   }
 
   nextRound() {
-    if (this.mode === 'matchover') this.players.forEach(player => { player.score = 0; });
+    if (this.mode === 'matchover') {
+      this.rounds = 0;
+      this.players.forEach(player => { player.score = player.roundsWon = player.collected = 0; });
+    }
     this.resetRound();
   }
 
@@ -290,6 +297,7 @@ class Game {
     this.ui.showGame();
     this.mode = 'playing';
     this.special.reset();
+    this.rounds = 0;
     this.resetRound();
   }
 
@@ -486,6 +494,7 @@ class Game {
     this.net?.frame(timestamp);
     this.followPlaylist();
     this.special.frame();
+    this.showResult(timestamp);
     this.render();
     requestAnimationFrame(time => this.loop(time));
   }
@@ -1187,22 +1196,33 @@ class Game {
     this.ui.updateScores(this.players);
 
     const sides = sidesOf(this.players);
+    const best = sides.find(side => side.players.includes(survivors[0]));
+    this.rounds++;
+    if (best) best.players[0].roundsWon++; // for a team, only the sum counts
     const sorted = [...sides].sort((a, b) => b.score - a.score);
     const winner = sorted[0];
     const matchWinner = winner.score >= this.targetScore && (sorted.length === 1 || sorted[0].score - sorted[1].score >= 2);
     if (matchWinner) {
-      // Match win text persists until Space is pressed.
       this.mode = 'matchover';
-      this.matchWinner = winner;
-      this.showWinBanner(`${winner.name.toUpperCase()} WINS!`, winner.color);
+      this.wonAt = performance.now();
+      this.result = result(winner, sides, this.rounds, this.targetScore);
+      this.roundMessage.textContent = '';
       document.querySelector('#continue-hint').textContent = '';
       this.sfx('win');
     } else {
-      const best = sides.find(side => side.players.includes(survivors[0]));
       this.showWinBanner(best ? `${best.name} wins round` : 'Tie', best ? best.color : '#e5c100');
       this.mode = 'roundover-message';
       document.querySelector('#continue-hint').textContent = '';
     }
+  }
+
+  showResult(timestamp) {
+    const client = this.mode === 'client';
+    if (!client && this.mode !== 'matchover') this.result = null;
+    const hint = client ? 'The host continues'
+      : performance.now() - this.wonAt < HOLD ? ''
+      : isTouchDevice() ? 'Tap for a new match' : 'Press Space for a new match';
+    this.winnerShow.frame(timestamp, this.mode === 'lobby' ? null : this.result, hint);
   }
 
   // Coloured outline win banner. While mode is roundover-message Space keeps the

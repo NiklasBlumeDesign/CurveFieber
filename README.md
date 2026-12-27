@@ -24,6 +24,7 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `teams.js` | 2 vs 2 |
 | `special.js` | special rounds such as the blackout, and power-ups that move the whole arena |
 | `blackhole.js` | the black hole power-up |
+| `winner.js` | the end of a match: winner, how well they did, confetti |
 | `glow.js` | the glow around magnetic lines |
 | `bot.js` | route planning of the bots |
 | `touch.js` | on-screen steering |

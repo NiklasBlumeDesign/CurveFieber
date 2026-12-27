@@ -261,8 +261,7 @@ export class HostSession extends DeviceSession {
         game.roundMessage.textContent = String(Math.ceil((this.goAt - game.now) / 1000));
       }
     }
-    const over = game.mode === 'roundover-message' || game.mode === 'matchover';
-    const sub = over ? (game.mode === 'matchover' ? 'Tap for a new match' : 'Tap for next round') : '';
+    const sub = game.mode === 'roundover-message' ? 'Tap for next round' : '';
     if (game.roundMessage.dataset.sub !== sub) game.roundMessage.dataset.sub = sub;
     if (game.paused) for (const guest of this.guests) if (guest.offset !== null) this.guestTime(guest);
     const now = performance.now(); // not the game's clock, which can run faster or stand still
@@ -333,6 +332,7 @@ export class HostSession extends DeviceSession {
       sc: game.players.map(p => p.score),
       fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win, game.sfxCount.beep, game.sfxCount.boom, game.sfxCount.hole, game.sfxCount.burst],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
+      wn: game.result || 0,
       cl: this.clearCount,
       ep: this.epoch,
       sq: this.log.length ? this.log[0].seq : this.nextSeq,
@@ -532,6 +532,7 @@ export class ClientSession extends DeviceSession {
     game.holes.apply(data.bh);
     game.forward = Math.max(1, Math.min(5, number(data.ff)));
     game.special.apply(data.sp, this.stateAt);
+    game.result = Array.isArray(data.wn) ? data.wn : null;
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     ['pickup', 'crash', 'win', 'beep', 'boom', 'hole', 'burst'].forEach((name, i) => {
       if (!this.sounds || !(fx[i] > this.sounds[i])) return;

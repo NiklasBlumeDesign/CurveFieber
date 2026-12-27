@@ -118,6 +118,7 @@ export class PowerUpSystem {
       const item = this.items[i];
       if (Math.hypot(player.x - item.x, player.y - item.y) < player.thickness() / 2 + 25) {
         this.items.splice(i, 1);
+        player.collected++;
         this.apply(item.type, player);
         this.game.sfx('pickup');
         return;
