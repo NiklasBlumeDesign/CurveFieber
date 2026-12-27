@@ -10,6 +10,7 @@ import { ClientSession } from './session.js';
 import { Online } from './online.js';
 
 const TIME_TRAVEL = 2000;     // ms
+const REWIND_TIME = 1000;     // ms, how long the way back takes
 const PORTAL_TIME = 12000;    // ms
 export const PORTAL_RADIUS = 26;
 const BOMB_FUSE = 3000;       // ms
@@ -135,8 +136,14 @@ class Game {
     this.music.play(on && this.ui.screen === 'game-screen' && !document.hidden);
   }
 
+  // Phones vibrate when anyone crashes. iPhones do not offer this to web pages.
+  buzz() {
+    if (isTouchDevice()) navigator.vibrate?.(150);
+  }
+
   sfx(name) {
     this.sfxCount[name]++;
+    if (name === 'crash') this.buzz();
     if (this.ui.soundEnabled) this.audio[name]();
   }
 
@@ -192,14 +199,9 @@ class Game {
     // Simulate that each curve already drew a brief trail behind its spawn point
     // so the stub is part of the persistent trail and survives into play.
     this.players.forEach(p => {
-      const length = 30;
-      this.drawTrail(
-        p,
-        p.x - Math.cos(p.angle) * length,
-        p.y - Math.sin(p.angle) * length,
-        p.x,
-        p.y
-      );
+      // In short segments like the rest, so that it can be erased and bent like the rest.
+      const point = back => [p.x - Math.cos(p.angle) * back, p.y - Math.sin(p.angle) * back];
+      for (let back = 30; back > 0; back -= 2) this.drawTrail(p, ...point(back), ...point(back - 2));
     });
     this.startAt = Infinity; // wait for spacebar to begin
     this.mode = 'playing';
@@ -265,24 +267,8 @@ class Game {
     this.trailCtx.globalCompositeOperation = 'source-over';
     this.trailCtx.globalAlpha = 1;
     this.trailCtx.lineCap = 'round';
-    // One stroke per color and width: thousands of single ones would take a phone
-    // several frames.
-    const groups = new Map();
-    for (const segment of segments) {
-      const key = `${segment.color}/${segment.radius}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(segment);
-    }
-    for (const group of groups.values()) {
-      this.trailCtx.strokeStyle = group[0].color || '#ffffff';
-      this.trailCtx.lineWidth = group[0].radius * 2;
-      this.trailCtx.beginPath();
-      for (const segment of group) {
-        this.trailCtx.moveTo(segment.ax, segment.ay);
-        this.trailCtx.lineTo(segment.bx, segment.by);
-      }
-      this.trailCtx.stroke();
-    }
+    this.strokeSegments(segments);
+    this.world.pendingRepaints = [];
     this.trailCanvasDirty = false;
   }
 
@@ -302,6 +288,7 @@ class Game {
     // takes over the position, heading, trail timers, and timed powerups of
     // the player it rotates to.
     const offset = 1 + Math.floor(Math.random() * (active.length - 1));
+    for (const player of active) player.stopRewind();
     const snapshots = active.map(player => ({
       x: player.x,
       y: player.y,
@@ -324,7 +311,7 @@ class Game {
       player.angle = source.angle;
       // Only a brief 100 ms grace is needed after the one-second visual pause.
       player.switchImmuneUntil = this.switchPauseUntil + 100;
-      player.history = []; // the past belongs to another curve now
+      player.stopRewind(); // the past belongs to another curve now
       player.status = { ...source.status };
       player.gapTimer = source.gapTimer;
       player.gapRemaining = source.gapRemaining;
@@ -416,6 +403,10 @@ class Game {
 
     for (const player of this.players) {
       if (!player.alive) continue;
+      if (player.rewind) {
+        this.rewindPlayer(player);
+        continue;
+      }
       this.updatePlayer(player, dt);
       this.powerups.collect(player);
       if (this.now < this.switchPauseUntil) return;
@@ -433,7 +424,7 @@ class Game {
       if (!holder.alive || !holder.has('magnet')) continue;
       const R = this.magnetRadius(holder);
       for (const p of this.players) {
-        if (p === holder || !p.alive) continue;
+        if (p === holder || !p.alive || p.rewind) continue;
         const dx = p.x - holder.x;
         const dy = p.y - holder.y;
         const d = Math.hypot(dx, dy);
@@ -450,10 +441,10 @@ class Game {
     }
 
     // Eraser: everything inside the white circle around an active eraser's head
-    // is removed from collision immediately (the trail pixels are cleaned later,
-    // once per frame in render(), to keep the 120 Hz substeps cheap).
+    // is removed from collision immediately (the picture follows once per frame in
+    // render(), to keep the 120 Hz substeps cheap).
     for (const player of this.players) {
-      if (player.alive && player.has('eraser')) this.world.removeNear(player.x, player.y, this.eraserRadius(player));
+      if (player.alive && player.has('eraser') && !player.rewind) this.world.removeNear(player.x, player.y, this.eraserRadius(player));
     }
 
     const alive = this.players.filter(p => p.alive);
@@ -484,7 +475,7 @@ class Game {
       this.flash(bomb.x, bomb.y, '#ffffff', BOMB_RADIUS);
       this.sfx('boom');
       for (const player of this.players) {
-        if (Math.hypot(player.x - bomb.x, player.y - bomb.y) < BOMB_RADIUS) this.kill(player);
+        if (!player.rewind && Math.hypot(player.x - bomb.x, player.y - bomb.y) < BOMB_RADIUS) this.kill(player);
       }
     }
     this.bombs = this.bombs.filter(bomb => this.now < bomb.at);
@@ -504,19 +495,35 @@ class Game {
     this.ui.updateScores(this.players);
   }
 
+  // Sends the curve back along its own line to where it was two seconds ago.
   timeTravel(player) {
-    const then = player.history.find(entry => entry.time >= this.simNow - TIME_TRAVEL);
-    if (!then) return;
+    if (player.rewind || !player.history.length) return;
+    const duration = Math.max(200, REWIND_TIME * Math.min(1, (this.simNow - player.history[0].time) / TIME_TRAVEL));
+    player.rewind = { start: this.simNow, duration, cutAt: 0 };
+    player.status.rewind = this.now + duration + 100; // tells online guests; cleared in rewindPlayer
     this.flash(player.x, player.y, player.color);
-    this.world.removeDrawnAfter(player.id, then.time);
-    this.trailCanvasDirty = true;
+  }
+
+  // One step of the way back. The line vanishes along the way, and nothing can
+  // happen to the curve until it has arrived.
+  rewindPlayer(player) {
+    if (player.remote) this.net.steerFor(player); // keeps the clock of its steering going
+    const { history, rewind } = player;
+    const progress = Math.min(1, (this.simNow - rewind.start) / rewind.duration);
+    const then = history[Math.round((1 - progress) * (history.length - 1))];
     player.x = then.x;
     player.y = then.y;
     player.angle = then.angle;
+    if (progress === 1 || this.simNow >= rewind.cutAt) {
+      rewind.cutAt = this.simNow + 30;
+      this.world.removeDrawnAfter(player.id, then.time);
+    }
+    if (progress < 1) return;
+    player.stopRewind();
     player.gapRemaining = 0;
-    player.history = [];
     // Someone may have crossed this spot in the meantime: time to get clear of it.
     player.switchImmuneUntil = this.now + 600;
+    this.bots.states.delete(player.id);
     this.flash(player.x, player.y, player.color);
   }
 
@@ -746,43 +753,66 @@ class Game {
     if (fields.length) this.world.bakeMagnetWarps(this.now); // queues repaint disks
   }
 
-  // Paint pending magnet-bend disks from stored (already displaced) geometry into
-  // the persistent trail layer. Only touched once per field-tick that moved
-  // segments, then cleared — nothing to do when no magnet warping happened.
-  repaintWarpedRegions() {
-    const world = this.world;
-    const disks = world.pendingRepaints;
+  // Repaints the places where trails were bent or removed from the stored geometry,
+  // so that the picture always is what the curves really collide with. Rectangles on
+  // whole pixels leave no traces at their edges, unlike erasing with round shapes.
+  repaintChangedRegions() {
+    const disks = this.world.pendingRepaints;
     if (!disks.length) return;
-    world.pendingRepaints = [];
-
-    for (const d of disks) {
-      const margin = 14; // round caps + half line width at the rim
-      const clearR = d.R + 8; // d.R already includes maxPush displacement range
-      const segs = world.segmentsWithin(d.x, d.y, clearR + margin);
-      this.trailCtx.save();
-      this.trailCtx.globalCompositeOperation = 'destination-out';
-      this.trailCtx.beginPath();
-      this.trailCtx.arc(d.x, d.y, clearR, 0, Math.PI * 2);
-      this.trailCtx.fill();
-      this.trailCtx.globalCompositeOperation = 'source-over';
-      this.trailCtx.beginPath();
-      this.trailCtx.arc(d.x, d.y, clearR + margin, 0, Math.PI * 2);
-      this.trailCtx.clip();
-      this.trailCtx.lineCap = 'round';
-      for (const s of segs) {
-        // geometry already reflects the permanent bend — stroke it as stored; the
-        // clip keeps the repaint confined so untouched areas remain byte-identical.
-        this.trailCtx.strokeStyle = s.color || '#ffffff';
-        this.trailCtx.lineWidth = s.radius * 2;
-        this.trailCtx.beginPath();
-        this.trailCtx.moveTo(s.ax, s.ay);
-        this.trailCtx.lineTo(s.bx, s.by);
-        this.trailCtx.stroke();
+    this.world.pendingRepaints = [];
+    const boxes = [];
+    for (const { x, y, R } of disks) {
+      let box = { x0: x - R, y0: y - R, x1: x + R, y1: y + R };
+      for (let i = boxes.length - 1; i >= 0; i--) {
+        const other = boxes[i];
+        if (other.x0 > box.x1 || other.x1 < box.x0 || other.y0 > box.y1 || other.y1 < box.y0) continue;
+        boxes.splice(i, 1);
+        box = { x0: Math.min(box.x0, other.x0), y0: Math.min(box.y0, other.y0), x1: Math.max(box.x1, other.x1), y1: Math.max(box.y1, other.y1) };
       }
-      this.trailCtx.restore();
+      boxes.push(box);
+    }
+    const ctx = this.trailCtx;
+    const scale = this.renderScale;
+    for (const box of boxes) {
+      const x = Math.floor(box.x0 * scale);
+      const y = Math.floor(box.y0 * scale);
+      const width = Math.ceil(box.x1 * scale) - x;
+      const height = Math.ceil(box.y1 * scale) - y;
+      const segments = this.world.segmentsWithin((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2, Math.hypot(box.x1 - box.x0, box.y1 - box.y0) / 2 + 4);
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(x, y, width, height);
+      ctx.beginPath();
+      ctx.rect(x, y, width, height);
+      ctx.clip();
+      ctx.setTransform(scale, 0, 0, scale, 0, 0);
+      this.strokeSegments(segments);
+      ctx.restore();
     }
   }
 
+  // One stroke per color and width: thousands of single ones would take a phone
+  // several frames.
+  strokeSegments(segments) {
+    const ctx = this.trailCtx;
+    const groups = new Map();
+    for (const segment of segments) {
+      const key = `${segment.color}/${segment.radius}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(segment);
+    }
+    ctx.lineCap = 'round';
+    for (const group of groups.values()) {
+      ctx.strokeStyle = group[0].color || '#ffffff';
+      ctx.lineWidth = group[0].radius * 2;
+      ctx.beginPath();
+      for (const segment of group) {
+        ctx.moveTo(segment.ax, segment.ay);
+        ctx.lineTo(segment.bx, segment.by);
+      }
+      ctx.stroke();
+    }
+  }
 
   eraserRadius(player) {
     // Circle is 3x the size of the yellow head-tip dot.
@@ -1124,8 +1154,7 @@ class Game {
     this.powerups.draw(this.ctx);
     this.drawPortals(this.ctx);
 
-    // Rebuild magnet-warped trail pixels from stored geometry before compositing.
-    this.repaintWarpedRegions();
+    if (this.mode !== 'client') this.repaintChangedRegions();
 
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.ctx.drawImage(this.trailCanvas, 0, 0);
@@ -1150,16 +1179,9 @@ class Game {
     for (const player of this.players) {
       if (!player.alive) continue;
       if (player.wanted) this.drawBounty(this.ctx, player);
-      // Eraser: paint out touched trail pixels and draw the surrounding white circle.
+      // Eraser: the white circle.
       const eraserR = player.has('eraser') ? this.eraserRadius(player) : 0;
       if (eraserR) {
-        this.trailCtx.save();
-        this.trailCtx.globalCompositeOperation = 'destination-out';
-        this.trailCtx.beginPath();
-        // +5 world px covers the half line-width so whole strokes disappear, not just centres.
-        this.trailCtx.arc(player.x, player.y, eraserR + 5, 0, Math.PI * 2);
-        this.trailCtx.fill();
-        this.trailCtx.restore();
         this.ctx.beginPath();
         this.ctx.arc(player.x, player.y, eraserR, 0, Math.PI * 2);
         this.ctx.fillStyle = 'rgba(255,255,255,.35)';
@@ -1177,6 +1199,18 @@ class Game {
         this.ctx.arc(player.x, player.y, R, 0, Math.PI * 2);
         this.ctx.fillStyle = grad;
         this.ctx.fill();
+      }
+      if (player.has('rewind')) {
+        this.ctx.save();
+        this.ctx.fillStyle = '#ffe800';
+        for (const x of [-15, -1]) { // the rewind sign
+          this.ctx.beginPath();
+          this.ctx.moveTo(player.x + x, player.y - 24);
+          this.ctx.lineTo(player.x + x + 14, player.y - 32);
+          this.ctx.lineTo(player.x + x + 14, player.y - 16);
+          this.ctx.fill();
+        }
+        this.ctx.restore();
       }
       this.ctx.save();
       this.ctx.fillStyle = player.color;

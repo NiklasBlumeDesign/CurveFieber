@@ -22,6 +22,12 @@ export class TouchControls {
     window.addEventListener('pointercancel', release);
     window.addEventListener('blur', () => { this.held.clear(); this.updateHighlights(); });
     this.screen.addEventListener('contextmenu', event => event.preventDefault());
+    // A held finger must not select text, open the magnifier or zoom. iPhones only
+    // leave that alone when the touch itself is cancelled.
+    const calm = event => { if (event.cancelable && !event.target.closest('button')) event.preventDefault(); };
+    for (const type of ['touchstart', 'touchmove', 'touchend']) this.screen.addEventListener(type, calm, { passive: false });
+    document.addEventListener('gesturestart', event => event.preventDefault());
+    document.addEventListener('selectstart', event => { if (!event.target.closest?.('input')) event.preventDefault(); });
     this.screen.addEventListener('pointerdown', event => {
       if (event.target.closest('button')) return;
       const pad = event.target.closest('.pad');

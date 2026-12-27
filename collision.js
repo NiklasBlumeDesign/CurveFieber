@@ -8,8 +8,8 @@ export class CollisionWorld {
     // The displacement mutates stored geometry (and re-indexes buckets), so pushed
     // lines stay pushed forever — even after the magnet expires or dies.
     this.magnetFields = [];
-    // Disks ({x, y, R} — one per field bake) whose pixels must be repainted from
-    // the freshly bent segment geometry. game.js drains this after each render.
+    // Disks ({x, y, R}) whose pixels must be repainted because segments in them were
+    // bent or removed. game.js drains this after each render.
     this.pendingRepaints = [];
     // Called with a segment whose shape, color or existence changed (online play).
     this.onChange = null;
@@ -149,6 +149,7 @@ export class CollisionWorld {
   }
 
   clear() {
+    this.pendingRepaints = [];
     this.grid.clear();
   }
 
@@ -204,6 +205,7 @@ export class CollisionWorld {
       }
     }
     for (const segment of touched) this.touch(segment);
+    if (touched.size) this.pendingRepaints.push({ x, y, R: radius + 20 });
     return touched;
   }
 
@@ -211,14 +213,17 @@ export class CollisionWorld {
   removeDrawnAfter(ownerId, time) {
     const removed = new Set();
     for (const [key, bucket] of this.grid) {
-      const kept = bucket.filter(s => s.owner !== ownerId || !(s.drawn > time));
-      if (kept.length === bucket.length) continue;
-      bucket.forEach(s => { if (s.owner === ownerId && s.drawn > time) removed.add(s); });
-      this.grid.set(key, kept);
+      if (!bucket.some(s => s.owner === ownerId && s.drawn > time)) continue;
+      this.grid.set(key, bucket.filter(s => {
+        if (s.owner !== ownerId || !(s.drawn > time)) return true;
+        removed.add(s);
+        return false;
+      }));
     }
     for (const segment of removed) {
       segment.erased = true;
       this.touch(segment);
+      this.pendingRepaints.push({ x: segment.ax, y: segment.ay, R: Math.hypot(segment.bx - segment.ax, segment.by - segment.ay) + 12 });
     }
   }
 

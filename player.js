@@ -30,6 +30,7 @@ export class Player {
     this.trailIdentity = this.id;
     this.status = {};
     this.history = []; // where the head was during the last seconds, for time travel
+    this.rewind = null; // on the way back: { start, duration, cutAt }
     this.wanted = false; // has a bounty: the others score when this curve crashes
     this.resetTick = 0; // bumped on every spawn — lets bots freshen per-round state
   }
@@ -43,9 +44,15 @@ export class Player {
     this.rightPressed = false;
     this.switchImmuneUntil = 0;
     this.status = {};
-    this.history = [];
+    this.stopRewind();
     this.wanted = false;
     this.resetTick++;
+  }
+
+  stopRewind() {
+    this.rewind = null;
+    this.history = [];
+    delete this.status.rewind;
   }
 
   speed() {

@@ -6,7 +6,7 @@ import { TrailSender, TrailReceiver } from './trail-sync.js';
 // what the host reports. To make up for the way there and back, guests move
 // their own curve ahead with their latest steering; the host's word is final.
 
-const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal'];
+const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal', 'rewind'];
 const COUNTDOWN = 3000;
 const MAX_PREDICTION = 500;
 const MAX_COASTING = 250;     // how long other curves drive on without news
@@ -428,9 +428,11 @@ export class ClientSession {
     game.bombs = (Array.isArray(data.bo) ? data.bo : [])
       .map(bomb => ({ x: number(bomb?.[0]), y: number(bomb?.[1]), at: game.now + number(bomb?.[2]) }));
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
-    if (this.sounds && game.ui.soundEnabled) {
-      ['pickup', 'crash', 'win', 'beep', 'boom'].forEach((name, i) => { if (fx[i] > this.sounds[i]) game.audio[name](); });
-    }
+    ['pickup', 'crash', 'win', 'beep', 'boom'].forEach((name, i) => {
+      if (!this.sounds || !(fx[i] > this.sounds[i])) return;
+      if (name === 'crash') game.buzz();
+      if (game.ui.soundEnabled) game.audio[name]();
+    });
     this.sounds = fx;
     const scoreKey = JSON.stringify([data.sc, data.wa, this.rosterKey, data.ps.map(p => p[4] & 32)]);
     if (scoreKey !== this.scoreKey) {
@@ -546,7 +548,7 @@ export class ClientSession {
     let gapTimer = Math.max(0, gap);
     let gapRemaining = Math.max(0, -gap) / 10;
     const path = [{ x: player.x, y: player.y, draws: false }];
-    if (!state.go || !player.alive) return path;
+    if (!state.go || !player.alive || player.has('rewind')) return path;
     const own = player === this.own && until > 0;
     const from = own ? until : receivedAt;
     const span = Math.max(0, Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from));
@@ -594,7 +596,7 @@ export class ClientSession {
         } else {
           gapTimer -= STEP;
           if (gapTimer <= 0) gapRemaining = player.gapLength();
-          else draws = true;
+          else draws = !player.has('eraser'); // it wipes out its own line as well
         }
       }
       path.push({ x: nx, y: ny, draws });

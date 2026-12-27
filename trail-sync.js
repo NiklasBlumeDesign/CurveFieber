@@ -9,6 +9,7 @@ const REMOVED = 128;
 const RESHAPED = 64; // not just longer than before
 const SEGMENTS_PER_PIECE = 8;
 const MAX_BEND = .08;         // radians; pieces are drawn straight, so curves need short ones
+const MAX_OFFSET = .6;        // px between a piece and the true line
 const ID_HIGH_BITS = 3;       // position of the upper three id bits in the flags byte
 const POSITION_OFFSET = 512; // force fields can push trails past the border
 const POSITION_SCALE = 32;
@@ -66,20 +67,57 @@ export class TrailSender {
     }
   }
 
+  // Guests draw a piece as one straight line. When it no longer is one, because a
+  // force field bent it or something was erased from its middle, it becomes several.
+  straighten(piece) {
+    const alive = piece.segments.filter(segment => !segment.erased);
+    const runs = [];
+    let run = [];
+    for (const segment of alive) {
+      const last = run[run.length - 1];
+      if (last && (Math.hypot(last.bx - segment.ax, last.by - segment.ay) > .5 || !this.isStraight(run, segment))) {
+        runs.push(run);
+        run = [];
+      }
+      run.push(segment);
+    }
+    runs.push(run);
+    piece.segments = runs[0];
+    for (const segments of runs.slice(1)) {
+      const part = { id: this.pieces.length, segments, count: segments.length, angle: 0, reshaped: true };
+      this.pieces.push(part);
+      for (const segment of segments) segment.piece = part;
+      this.dirty.add(part);
+    }
+  }
+
+  isStraight(run, next) {
+    const { ax, ay } = run[0];
+    const dx = next.bx - ax;
+    const dy = next.by - ay;
+    const length = Math.hypot(dx, dy);
+    return run.every(({ bx, by }) => {
+      const along = (bx - ax) * dx + (by - ay) * dy;
+      if (length < .5 || along < 0 || along > length * length) return Math.hypot(bx - ax, by - ay) < .5;
+      return Math.abs((bx - ax) * dy - (by - ay) * dx) / length < MAX_OFFSET;
+    });
+  }
+
   // Takes up to one batch of changed pieces as text, or '' when nothing changed.
   take(colors) {
     if (!this.dirty.size) return '';
     const batch = [];
     for (const piece of this.dirty) {
-      batch.push(piece);
       this.dirty.delete(piece);
+      if (piece.reshaped) this.straighten(piece);
+      batch.push(piece);
       if (batch.length >= PIECES_PER_BATCH) break;
     }
     const bytes = new Uint8Array(batch.length * 12);
     const view = new DataView(bytes.buffer);
     batch.forEach((piece, i) => {
       const at = i * 12;
-      const alive = piece.segments.filter(segment => !segment.erased);
+      const alive = piece.segments;
       const idBits = (piece.id >> 16 & 7) << ID_HIGH_BITS;
       view.setUint16(at, piece.id & 65535);
       if (!alive.length) {
