@@ -56,6 +56,11 @@ export class Player {
     if (this.has('slim')) thickness *= .5;
     return thickness;
   }
+  // Length of a gap in the trail. ~2.5x the current line width, so it always looks
+  // the same and widens/narrows when fat/skinny modifies the thickness.
+  gapLength() {
+    return Math.max(10, this.thickness() * 2.5) * 1.07; // gaps 7% wider
+  }
   turnRate() {
     let rate = this.baseTurn;
     // Fast power-up: sharper cornering so the doubled speed keeps a manageable turn.

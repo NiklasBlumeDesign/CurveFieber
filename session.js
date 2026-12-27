@@ -250,13 +250,14 @@ export class HostSession {
   playerState(player) {
     let flags = 0;
     FLAGS.forEach((name, i) => { if (player.has(name)) flags |= 1 << i; });
-    const penDown = !(player.gapRemaining > 0) && !player.has('ghost');
     const bits = (player.leftPressed ? 1 : 0) | (player.rightPressed ? 2 : 0) | (player.lastSharpLeft ? 4 : 0) |
-      (player.lastSharpRight ? 8 : 0) | (penDown ? 16 : 0) | (player.alive ? 32 : 0);
+      (player.lastSharpRight ? 8 : 0) | (player.alive ? 32 : 0);
     const guest = player.remote ? this.guests.find(g => g.cid === player.cid) : null;
     // Guest clock time up to which its steering is contained in this position.
     const until = guest?.offset != null ? Math.round(this.game.simNow - guest.offset - this.inputDelay) : 0;
-    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until];
+    // Trail gaps: time until the next one starts, or minus the distance left in this one.
+    const gap = player.gapRemaining > 0 ? -Math.ceil(player.gapRemaining * 10) : Math.round((player.gapTimer ?? 9) * 1000);
+    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap];
   }
 
   close() {
@@ -453,11 +454,15 @@ export class ClientSession {
       const path = this.predict(player, this.state, i, now, this.stateAt);
       player.shift.x *= decay;
       player.shift.y *= decay;
-      const last = path[path.length - 1];
       player.x += player.shift.x;
       player.y += player.shift.y;
-      path[path.length - 1] = [last[0] + player.shift.x, last[1] + player.shift.y];
-      if (player.alive && (this.state.ps[i][4] & 16)) this.live.push({ player, path });
+      // Spread the correction along the path: no kink where it meets the trail.
+      path.forEach((point, step) => {
+        const share = path.length > 1 ? step / (path.length - 1) : 1;
+        point.x += player.shift.x * share;
+        point.y += player.shift.y * share;
+      });
+      if (player.alive) this.live.push({ player, path });
     });
     this.shown = { state: this.state, at: this.stateAt };
     game.wallPassUntil = this.state.wp ? game.now + 1000 : 0;
@@ -466,9 +471,10 @@ export class ClientSession {
   }
 
   // Puts the player where the reported state plus elapsed time says, and returns
-  // the path travelled since that report.
+  // the path travelled since that report. `draws` marks the points that a line
+  // leads to: gaps start and end here exactly when they do for the host.
   predict(player, state, index, now, receivedAt) {
-    const [x, y, angle, flags, bits, until] = state.ps[index].map(number);
+    const [x, y, angle, flags, bits, until, gap] = state.ps[index].map(number);
     player.x = x / 10;
     player.y = y / 10;
     player.angle = angle / 1000;
@@ -477,7 +483,9 @@ export class ClientSession {
     FLAGS.forEach((name, i) => { if (flags & (1 << i)) player.status[name] = 1; });
     let sharpLeft = !!(bits & 4);
     let sharpRight = !!(bits & 8);
-    const path = [[player.x, player.y]];
+    let gapTimer = Math.max(0, gap);
+    let gapRemaining = Math.max(0, -gap) / 10;
+    const path = [{ x: player.x, y: player.y, draws: false }];
     if (!state.go || !player.alive) return path;
     const own = player === this.own && until > 0;
     const from = own ? until : receivedAt;
@@ -499,8 +507,9 @@ export class ClientSession {
       } else {
         player.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * STEP / 1000;
       }
-      let nx = player.x + Math.cos(player.angle) * player.speed() * STEP / 1000;
-      let ny = player.y + Math.sin(player.angle) * player.speed() * STEP / 1000;
+      const distance = player.speed() * STEP / 1000;
+      let nx = player.x + Math.cos(player.angle) * distance;
+      let ny = player.y + Math.sin(player.angle) * distance;
       if (wallPass) {
         nx = (nx + this.game.width) % this.game.width;
         ny = (ny + this.game.height) % this.game.height;
@@ -509,7 +518,18 @@ export class ClientSession {
       }
       player.x = nx;
       player.y = ny;
-      path.push([nx, ny]);
+      let draws = false;
+      if (!player.has('ghost')) {
+        if (gapRemaining > 0) {
+          gapRemaining -= distance;
+          if (gapRemaining <= 0) gapTimer = Infinity; // the next gap is seconds away
+        } else {
+          gapTimer -= STEP;
+          if (gapTimer <= 0) gapRemaining = player.gapLength();
+          else draws = true;
+        }
+      }
+      path.push({ x: nx, y: ny, draws });
     }
     return path;
   }
@@ -563,9 +583,9 @@ export class ClientSession {
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
-      path.forEach(([x, y], i) => {
-        const jump = i && Math.hypot(x - path[i - 1][0], y - path[i - 1][1]) > 60; // passed through the border
-        if (!i || jump) ctx.moveTo(x, y);
+      path.forEach(({ x, y, draws }, i) => {
+        const jump = i && Math.hypot(x - path[i - 1].x, y - path[i - 1].y) > 60; // passed through the border
+        if (!draws || jump) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       });
       ctx.stroke();

@@ -2,12 +2,14 @@
 // piece whenever it changes, whatever the reason: drawn, erased, bent by a force
 // field or recolored by a switch. Guests only paint what they receive.
 //
-// One piece is 12 bytes: id (2), color index and flags (1), radius (1),
+// One piece is 12 bytes: id (2 + 3 bits), color index and flags (1), radius (1),
 // and the two end points (4 x 2).
 
 const REMOVED = 128;
 const RESHAPED = 64; // not just longer than before
 const SEGMENTS_PER_PIECE = 8;
+const MAX_BEND = .08;         // radians; pieces are drawn straight, so curves need short ones
+const ID_HIGH_BITS = 3;       // position of the upper three id bits in the flags byte
 const POSITION_OFFSET = 512; // force fields can push trails past the border
 const POSITION_SCALE = 32;
 export const PIECES_PER_BATCH = 70;
@@ -31,10 +33,11 @@ export class TrailSender {
 
   add(player, segment) {
     let piece = this.current.get(player.id);
+    const angle = Math.atan2(segment.by - segment.ay, segment.bx - segment.ax);
     const last = piece?.segments[piece.segments.length - 1];
     if (!last || piece.count >= SEGMENTS_PER_PIECE || last.erased || last.radius !== segment.radius ||
-        last.color !== segment.color || Math.hypot(last.bx - segment.ax, last.by - segment.ay) > .5) {
-      piece = { id: this.pieces.length, segments: [], count: 0 };
+        last.color !== segment.color || Math.abs(Math.sin((angle - piece.angle) / 2)) * 2 > MAX_BEND || Math.hypot(last.bx - segment.ax, last.by - segment.ay) > .5) {
+      piece = { id: this.pieces.length, segments: [], count: 0, angle };
       this.pieces.push(piece);
       this.current.set(player.id, piece);
     }
@@ -77,14 +80,15 @@ export class TrailSender {
     batch.forEach((piece, i) => {
       const at = i * 12;
       const alive = piece.segments.filter(segment => !segment.erased);
-      view.setUint16(at, piece.id);
+      const idBits = (piece.id >> 16 & 7) << ID_HIGH_BITS;
+      view.setUint16(at, piece.id & 65535);
       if (!alive.length) {
-        view.setUint8(at + 2, REMOVED);
+        view.setUint8(at + 2, REMOVED | idBits);
         return;
       }
       const first = alive[0];
       const last = alive[alive.length - 1];
-      view.setUint8(at + 2, Math.max(0, colors.indexOf(first.color)) | (piece.reshaped ? RESHAPED : 0));
+      view.setUint8(at + 2, Math.max(0, colors.indexOf(first.color)) | idBits | (piece.reshaped ? RESHAPED : 0));
       piece.reshaped = false;
       view.setUint8(at + 3, Math.round(first.radius * 16));
       view.setUint16(at + 4, encodePosition(first.ax));
@@ -112,8 +116,8 @@ export class TrailReceiver {
     const view = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
     let repaint = false;
     for (let at = 0; at + 12 <= view.byteLength; at += 12) {
-      const id = view.getUint16(at);
       const meta = view.getUint8(at + 2);
+      const id = view.getUint16(at) | (meta >> ID_HIGH_BITS & 7) << 16;
       if (meta & REMOVED) {
         if (this.pieces.delete(id)) repaint = true;
         continue;

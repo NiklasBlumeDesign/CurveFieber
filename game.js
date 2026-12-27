@@ -497,9 +497,7 @@ class Game {
     if (player.gapTimer === undefined) player.gapTimer = 2.5 + Math.random() * 1.5;
     player.gapTimer -= dt;
     if (player.gapTimer <= 0) {
-      // Fixed physical size: ~2.5x the current line width, so it always looks the
-      // same and widens/narrows when fat/skinny modifies the thickness.
-      player.gapRemaining = Math.max(10, player.thickness() * 2.5) * 1.07; // gaps 7% wider
+      player.gapRemaining = player.gapLength();
       player.gapTimer = 2.5 + Math.random() * 1.5;
       player.x = nx;
       player.y = ny;
