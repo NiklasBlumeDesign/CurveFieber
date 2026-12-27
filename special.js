@@ -10,14 +10,14 @@ import { isTouchDevice } from './touch.js';
 //   turn(t):  how far the arena is turned, in degrees
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
-//   light:    radius around one's own head beyond which everything is dark, in px
+//   light:    radius around one's own head beyond which everything is dark, in px, also for bots
 //   trouble:  how much it bothers the bots, 0..1 (a shake does so by itself)
 //   fits(game): whether the round can be played at all
 export const SPECIAL_ROUNDS = [
   { id: 'earthquake', name: 'EARTHQUAKE', label: 'Earthquake', hint: 'Hold on tight!', icon: './textures/round_earthquake_a.png', shake: earthquake },
   {
     // Only works if nobody else looks at the same screen.
-    id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160, trouble: .5,
+    id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160,
     fits: game => game.players.filter(player => !player.bot && !player.remote).length < 2
   },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => Math.min(450, t * 6) },
@@ -117,6 +117,9 @@ export class SpecialRounds {
       this.normalRounds++;
     }
   }
+
+  // How far everyone can see, in px.
+  get sight() { return this.phase === 'on' && this.type?.light || Infinity; }
 
   running(id) { return this.phase === 'on' && this.type?.id === id; }
 

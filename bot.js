@@ -36,6 +36,8 @@ export class BotBrain {
     this.size = Math.ceil(game.width / COARSE);
     this.stride = this.size + 2; // a closed cell all around saves checks at the borders
     this.open = new Uint8Array(this.stride ** 2);
+    this.seenOpen = new Uint8Array(this.stride ** 2); // the same as far as a bot can see in the dark
+    this.view = this.open;      // the one that counts for the bot that is planning
     this.enemyTime = new Float32Array(this.stride ** 2);
     this.ownTime = new Float32Array(this.stride ** 2);
     this.passTime = new Float32Array(this.stride ** 2);
@@ -169,6 +171,23 @@ export class BotBrain {
     }
   }
 
+  // In the dark a bot knows only the lines within its own light, like everyone else.
+  // What lies beyond counts as free; the walls stay visible, as they do on the screen.
+  lookAround(self) {
+    this.view = this.open;
+    if (self.sight === Infinity) return;
+    this.view = this.seenOpen;
+    const wall = this.game.wallInner;
+    for (let y = 0; y < this.size; y++) {
+      for (let x = 0, at = (y + 1) * this.stride + 1; x < this.size; x++, at++) {
+        const px = (x + .5) * COARSE;
+        const py = (y + .5) * COARSE;
+        const edge = Math.min(px, py, this.game.width - px, this.game.height - py) - wall;
+        this.view[at] = self.sees(px, py) ? this.open[at] : edge > 5 ? 1 : 0;
+      }
+    }
+  }
+
   clearanceAt(x, y) {
     const gx = Math.max(0, Math.min(this.fineSize - 1, x / FINE | 0));
     const gy = Math.max(0, Math.min(this.fineSize - 1, y / FINE | 0));
@@ -179,8 +198,11 @@ export class BotBrain {
     const { game } = this;
     const traits = player.personality || {};
     const left = key => Math.max(0, ((player.status[key] || 0) - now) / 1000); // seconds an effect still lasts
+    const sight = game.special.sight;
+    const eyes = { x: player.x, y: player.y };
     const self = {
-      player, now,
+      player, now, sight,
+      sees: (x, y) => sight === Infinity || Math.hypot(x - eyes.x, y - eyes.y) < sight,
       noSteer: left('nosteer'), sharp: Math.max(left('sharp'), left('diagonal')), corner: player.cornerAngle(), fast: left('speedMult'), slow: left('slowMult'),
       fat: left('thicknessMult'), slim: left('slim'),
       // Effects that make trails or walls harmless; stop relying on them a little early.
@@ -190,11 +212,12 @@ export class BotBrain {
     self.throughTrails = Math.max(self.throughTrails, left('ghost') - .05);
     // While someone's line is magnetic, keep well away from lines.
     self.lured = game.players.some(p => areFoes(p, player) && p.alive && p.has('attract'));
-    self.bombs = game.bombs.map(bomb => ({ x: bomb.x, y: bomb.y, t: (bomb.at - now) / 1000 }));
-    const others = game.players.filter(p => p !== player && p.alive);
+    this.lookAround(self);
+    self.bombs = game.bombs.filter(bomb => self.sees(bomb.x, bomb.y)).map(bomb => ({ x: bomb.x, y: bomb.y, t: (bomb.at - now) / 1000 }));
+    const others = game.players.filter(p => p !== player && p.alive && self.sees(p.x, p.y));
     const enemies = others.map(p => this.predictEnemy(p)); // whom I must not hit
     const rivals = enemies.filter((_, i) => areFoes(others[i], player)); // whose room I want
-    const items = this.wantedItems(player, traits.powerups ?? .5);
+    const items = this.wantedItems(player, traits.powerups ?? .5).filter(item => self.sees(item.x, item.y));
 
     const start = {
       x: player.x, y: player.y, angle: player.angle, t: 0, turns: [], holds: [], path: [],
@@ -317,7 +340,8 @@ export class BotBrain {
       let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
       let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
       child.angle += bend;
-      const exit = game.portalExit(x, y, child.angle, self.now + t * 1000);
+      const seen = self.sees(x, y);
+      const exit = seen && game.portalExit(x, y, child.angle, self.now + t * 1000);
       if (exit) {
         child.x = exit.x;
         child.y = exit.y;
@@ -339,7 +363,7 @@ export class BotBrain {
       }
       let gap = Math.min(60, self.throughWalls > t ? 60 : edge);
       if (self.throughTrails <= t && child.safeUntil <= t) {
-        const clear = this.clearanceAt(x, y) - radius;
+        const clear = seen ? this.clearanceAt(x, y) - radius : 60;
         if (clear < 9 && game.world.collides(self.player, x, y, radius + 1, self.now + t * 1000)) child.dead = true;
         if (clear < gap) gap = Math.max(0, clear);
         // My own line from this very route.
@@ -469,7 +493,7 @@ export class BotBrain {
   // are closed from that time on. Returns the reachable room and, compared with
   // `rivals`, how many cells are reached first.
   spread(times, sources, passed, mine = false, rivals = null) {
-    const { stride, open, queue } = this;
+    const { stride, view: open, queue } = this;
     const sides = [-1, 1, -stride, stride];
     times.fill(Infinity);
     let head = 0;
