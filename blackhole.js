@@ -150,7 +150,7 @@ export class BlackHoles {
       this.piecesAt = now;
       return false;
     }
-    if (seconds * 1000 < LINE_STEP - 4) return false;
+    if (seconds * 1000 < LINE_STEP * (this.game.frameTime > 21 ? 2 : 1) - 4) return false; // spare a slow phone
     this.piecesAt = now;
     for (const hole of holes) {
       const pull = this.linePull(hole, this.core(hole, this.game.now), seconds);

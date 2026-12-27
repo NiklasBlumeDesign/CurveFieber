@@ -14,6 +14,7 @@ const COUNTDOWN = 3000;
 const MAX_PREDICTION = 500;
 const MAX_COASTING = 250;     // how long other curves drive on without news
 const STEP = 1000 / 120;
+const GLIDE = 110;            // ms in which most of a correction is made up
 export const MAX_PLAYERS = 6;
 
 const number = value => (Number.isFinite(value) ? value : 0);
@@ -100,10 +101,11 @@ export class HostSession extends DeviceSession {
     }
     const now = performance.now();
     const clock = number(data.t);
-    if (guest.id !== id || clock > guest.clock) {
-      guest.clock = clock; // sent back, so that the guest can measure its ping
-      guest.clockAt = now;
-    }
+    // Once a second a message also takes the slow way over the server. That copy brings
+    // nothing new, and would make the line look late.
+    if (guest.id === id && guest.online && clock <= guest.clock) return;
+    guest.clock = clock; // sent back, so that the guest can measure its ping
+    guest.clockAt = now;
     guest.ping = data.p > 0 ? Math.min(9999, Math.round(data.p)) : 0;
     if (guest.id !== id) { // new or returned after a reload
       guest.id = id;
@@ -123,7 +125,7 @@ export class HostSession extends DeviceSession {
     // How late messages get here compared with the fastest: steering waits that long
     // before it counts, so that it hardly ever comes too late.
     const late = offset - guest.offset;
-    guest.late += (late - guest.late) * (late > guest.late ? .4 : .01);
+    guest.late += (late - guest.late) * (late > guest.late ? .3 : .004);
     for (const entry of Array.isArray(data.i) ? data.i.slice(-8) : []) {
       if (!Array.isArray(entry) || !(entry[0] > guest.lastInput)) continue;
       guest.lastInput = entry[0];
@@ -164,13 +166,14 @@ export class HostSession extends DeviceSession {
 
   // The moment on the guest's clock whose steering counts now. It follows changes of
   // the delay by running a little faster or slower: jumps would skip or repeat steering.
+  // The guest sees its own curve change speed by as much, so it must stay unnoticed.
   guestTime(guest) {
     const now = this.game.simNow - this.game.skew;
     const target = now - guest.offset - Math.max(15, Math.min(140, guest.late + 8));
     const gone = now - (guest.timeAt ?? now);
     guest.timeAt = now;
     const next = (guest.time ?? target) + gone;
-    guest.time = Math.abs(target - next) > 300 ? target : next + Math.max(-gone * .15, Math.min(gone * .15, target - next));
+    guest.time = Math.abs(target - next) > 300 ? target : next + Math.max(-gone * .05, Math.min(gone * .05, target - next));
     return guest.time;
   }
 
@@ -585,10 +588,11 @@ export class ClientSession extends DeviceSession {
     return bits;
   }
 
-  frame() {
+  // Everything is drawn where it is at the time of the picture. performance.now() would
+  // depend on what the phone did just before, and curves would jerk.
+  frame(now) {
     const { game } = this;
     if (game.mode !== 'client' || !this.state) return;
-    const now = performance.now();
     if (this.own.length) {
       let bits = 0;
       for (const player of this.own) {
@@ -603,7 +607,7 @@ export class ClientSession extends DeviceSession {
     }
     if (now - this.lastPublish > 45) this.publish();
 
-    const decay = Math.exp(-Math.min(100, now - (this.lastFrame ?? now)) / 70);
+    const decay = Math.exp(-Math.min(100, now - (this.lastFrame ?? now)) / GLIDE);
     this.lastFrame = now;
     this.live = [];
     const news = this.shown && this.shown.state !== this.state && this.shown.state.cl === this.state.cl &&
@@ -657,9 +661,18 @@ export class ClientSession extends DeviceSession {
     if (!state.go || !player.alive || player.has('rewind')) return path;
     const own = this.own.includes(player) && until > 0;
     const from = own ? until : receivedAt;
-    const span = Math.max(0, Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from)) * (own ? 1 : this.game.forward);
+    const ahead = Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from) * (own ? 1 : this.game.forward);
+    // The newest message may describe a moment just after this picture's.
+    if (ahead < 0) {
+      const back = Math.max(-30, ahead) * player.speed() / 1000;
+      player.x += Math.cos(player.angle) * back;
+      player.y += Math.sin(player.angle) * back;
+      return path;
+    }
     const wallPass = player.has('ghost') || player.has('wallpass') || state.wp;
-    for (let elapsed = STEP; elapsed <= span; elapsed += STEP) {
+    for (let begun = 0; begun < ahead; begun += STEP) {
+      const step = Math.min(STEP, ahead - begun); // the last one is shorter, or curves would move in jerks
+      const elapsed = begun + step;
       const steer = own ? this.bitsAt(from + elapsed) >> 2 * player.seat : bits & 3;
       let left = !!(steer & 1);
       let right = !!(steer & 2);
@@ -674,10 +687,10 @@ export class ClientSession extends DeviceSession {
         sharpLeft = left;
         sharpRight = right;
       } else {
-        player.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * STEP / 1000;
+        player.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * step / 1000;
       }
-      if (drift) player.angle += drift / 1000 * STEP / 1000;
-      const distance = player.speed() * STEP / 1000;
+      if (drift) player.angle += drift / 1000 * step / 1000;
+      const distance = player.speed() * step / 1000;
       let nx = player.x + Math.cos(player.angle) * distance;
       let ny = player.y + Math.sin(player.angle) * distance;
       const exit = this.game.portalExit(nx, ny, player.angle);
@@ -702,7 +715,7 @@ export class ClientSession extends DeviceSession {
           if (gapRemaining <= 0) gapTimer = Infinity; // the next gap is seconds away
           draws = gapRemaining < -distance / 2 && !player.has('eraser');
         } else {
-          gapTimer -= STEP;
+          gapTimer -= step;
           if (gapTimer <= 0) gapRemaining = player.gapLength() - distance;
           else draws = !player.has('eraser'); // it wipes out its own line as well
         }

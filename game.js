@@ -483,7 +483,7 @@ class Game {
         this.fixedUpdate(1000 / 120 / 1000);
       }
     }
-    this.net?.frame();
+    this.net?.frame(timestamp);
     this.followPlaylist();
     this.special.frame();
     this.render();
