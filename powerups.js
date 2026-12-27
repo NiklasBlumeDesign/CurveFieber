@@ -95,7 +95,7 @@ export class PowerUpSystem {
       if (Math.hypot(player.x - item.x, player.y - item.y) < player.thickness() / 2 + 25) {
         this.items.splice(i, 1);
         this.apply(item.type, player);
-        if (this.game.ui.soundEnabled) this.game.audio.pickup();
+        this.game.sfx('pickup');
         return;
       }
     }

@@ -13,6 +13,8 @@ export class Player {
     // creativity draws shapes; powerups chases every power-up.
     this.personality = config.personality || { aggression: 0.5, unpredictability: 0.5, creativity: 0.3, powerups: 0.5 };
     this.enabled = config.enabled;
+    this.cid = config.cid ?? null; // online: which guest this curve belongs to
+    this.remote = !!config.remote; // online: steered from another device
     this.alive = true;
     this.score = 0;
     this.x = 0;

@@ -1,0 +1,210 @@
+import qrcode from './vendor/qrcode.js';
+import { createTransport, randomText } from './transport.js';
+import { isTouchDevice } from './touch.js';
+import { HostSession, ClientSession, MAX_PLAYERS, cleanName } from './session.js';
+
+const ERRORS = {
+  'no-room': 'There is no room with this code.',
+  full: 'This room is full.',
+  gone: 'The host has left the room.',
+  lost: 'The connection was lost.',
+  unreachable: 'The game server cannot be reached. Start the game with start_multiplayer.bat to play on several phones.',
+  'not-signed-in': 'Playing on several phones needs a Claude account that was invited to this page.'
+};
+
+const $ = selector => document.querySelector(selector);
+
+function stored(storage, key, create) {
+  try {
+    let value = window[storage].getItem(key);
+    if (!value) window[storage].setItem(key, value = create());
+    return value;
+  } catch {
+    return create();
+  }
+}
+
+// Home screen and room lobby.
+export class Online {
+  constructor(game) {
+    this.game = game;
+    this.cid = stored('sessionStorage', 'curve-fieber-id', () => randomText(10));
+    this.inArtifact = !!window.claude?.use;
+
+    const name = $('#player-name');
+    try { name.value = localStorage.getItem('curve-fieber-name') || ''; } catch { /* private mode */ }
+    name.addEventListener('change', () => {
+      try { localStorage.setItem('curve-fieber-name', name.value); } catch { /* private mode */ }
+    });
+    const code = $('#room-code');
+    code.addEventListener('input', () => { code.value = code.value.toUpperCase().replace(/[^A-Z]/g, ''); });
+    code.addEventListener('keydown', event => { if (event.key === 'Enter') this.join(); });
+    const invited = (new URLSearchParams(location.search).get('room') || '').toUpperCase().replace(/[^A-Z]/g, '').slice(0, 4);
+    if (invited) {
+      code.value = invited;
+      $('#home').classList.add('invited');
+    }
+
+    $('#create-room').addEventListener('click', () => this.create());
+    $('#join-room').addEventListener('click', () => this.join());
+    $('#open-local').addEventListener('click', () => {
+      $('#local-powerups').appendChild($('#powerup-settings'));
+      game.ui.show('lobby');
+    });
+    $('#close-local').addEventListener('click', () => game.ui.show('home'));
+    $('#leave-room').addEventListener('click', () => this.leave());
+    // Next to steering thumbs one stray tap must not end the match.
+    const exit = $('#exit-match');
+    let armed = 0;
+    exit.addEventListener('click', () => {
+      clearTimeout(armed);
+      if (!isTouchDevice() || exit.textContent === 'Sure?') {
+        exit.textContent = 'Exit';
+        game.leaveMatch();
+        return;
+      }
+      exit.textContent = 'Sure?';
+      armed = setTimeout(() => { exit.textContent = 'Exit'; }, 2500);
+    });
+    $('#start-online').addEventListener('click', () => {
+      game.audio.ensure();
+      if (!game.net.start()) $('#room-hint').textContent = 'You need a second player. Wait for a friend or add a bot.';
+    });
+    $('#bots-minus').addEventListener('click', () => { game.net.bots--; this.showRoster(); });
+    $('#bots-plus').addEventListener('click', () => { game.net.bots++; this.showRoster(); });
+    $('#share-room').addEventListener('click', () => this.share());
+    document.addEventListener('visibilitychange', () => this.keepAwake());
+  }
+
+  create() { this.enter(true); }
+
+  join() {
+    const code = $('#room-code').value;
+    if (code.length !== 4) {
+      this.fail('Enter the 4 letters of the room code.');
+      return;
+    }
+    this.enter(false, code);
+  }
+
+  fail(text) { $('#online-error').textContent = text; }
+
+  async enter(host, code) {
+    if (this.busy) return;
+    this.busy = true;
+    this.game.audio.ensure(); // browsers only allow sound after a tap
+    this.fail('');
+    const button = host ? $('#create-room') : $('#join-room');
+    const label = button.textContent;
+    button.textContent = 'CONNECTING…';
+    const me = { cid: this.cid, name: cleanName($('#player-name').value) };
+    let transport;
+    try {
+      transport = await createTransport();
+      this.code = await transport.open({ host, code });
+    } catch (error) {
+      transport?.close();
+      this.fail(ERRORS[error.message] || ERRORS.unreachable);
+      return;
+    } finally {
+      this.busy = false;
+      button.textContent = label;
+    }
+    const session = host ? new HostSession(this.game, transport, me) : new ClientSession(this.game, transport, me);
+    this.game.net = session;
+    this.host = host;
+    session.onRoster = () => this.showRoster();
+    session.onLeave = () => this.leave();
+    transport.onEnd = reason => { this.leave(); this.fail(ERRORS[reason] || ERRORS.lost); };
+    if (host) $('#online-powerups').appendChild($('#powerup-settings'));
+    $('#host-options').classList.toggle('hidden', !host);
+    $('#guest-wait').classList.toggle('hidden', host);
+    $('#room-code-label').textContent = this.code;
+    this.game.ui.show('online-lobby');
+    this.showRoster();
+    this.showInvite();
+    this.keepAwake();
+  }
+
+  leave() {
+    this.game.net?.close();
+    this.game.net = null;
+    this.game.mode = 'lobby';
+    this.game.players = [];
+    this.game.roundMessage.dataset.sub = '';
+    this.wakeLock?.release().catch(() => {});
+    this.wakeLock = null;
+    this.game.ui.show('home');
+  }
+
+  async showInvite() {
+    const qr = $('#room-qr');
+    qr.innerHTML = '';
+    $('#share-room').classList.toggle('hidden', this.inArtifact);
+    if (this.inArtifact) {
+      $('#room-hint').textContent = this.host ? 'Friends open this same page and enter the code.' : '';
+      return;
+    }
+    let base = location.origin + location.pathname;
+    if (['localhost', '127.0.0.1'].includes(location.hostname)) {
+      // Other phones cannot open "localhost": use this computer's address in the Wi-Fi.
+      try {
+        const { addresses } = await (await fetch('api/info')).json();
+        if (addresses[0]) base = `http://${addresses[0]}:${location.port}${location.pathname}`;
+      } catch { /* keep the local address */ }
+    }
+    this.link = `${base}?room=${this.code}`;
+    const code = qrcode(0, 'M');
+    code.addData(this.link);
+    code.make();
+    qr.innerHTML = code.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
+    $('#room-hint').textContent = this.host ? `Friends scan the code or open ${base}` : '';
+  }
+
+  async share() {
+    try {
+      if (navigator.share) await navigator.share({ title: 'Curve Fieber', text: `Join my Curve Fieber room ${this.code}`, url: this.link });
+      else {
+        await navigator.clipboard.writeText(this.link);
+        $('#room-hint').textContent = 'Link copied.';
+      }
+    } catch (error) {
+      if (error?.name !== 'AbortError') $('#room-hint').textContent = this.link;
+    }
+  }
+
+  showRoster() {
+    const session = this.game.net;
+    if (!session) return;
+    const players = this.host ? session.lobbyPlayers() : session.rosterRows || [];
+    const list = $('#online-players');
+    list.innerHTML = '';
+    players.forEach((player, i) => {
+      const row = document.createElement('div');
+      row.className = 'online-row';
+      const dot = document.createElement('span');
+      dot.className = 'color-dot';
+      dot.style.background = player.color;
+      const name = document.createElement('strong');
+      name.textContent = player.name;
+      const note = document.createElement('span');
+      note.className = 'online-note';
+      note.textContent = player.kind === 'bot' ? 'Bot' : player.cid === this.cid ? (i ? 'You' : 'You, host') : i ? '' : 'Host';
+      row.append(dot, name, note);
+      list.appendChild(row);
+    });
+    if (this.host) {
+      $('#bot-count').textContent = session.bots;
+      $('#bots-minus').disabled = session.bots === 0;
+      $('#bots-plus').disabled = players.length >= MAX_PLAYERS;
+      $('#start-online').disabled = players.length < 2;
+      if (this.game.mode === 'lobby') session.publish();
+    }
+  }
+
+  // A sleeping host phone would freeze the match for everyone.
+  async keepAwake() {
+    if (!this.game.net || document.hidden) return;
+    try { this.wakeLock = await navigator.wakeLock?.request('screen'); } catch { /* not allowed here */ }
+  }
+}

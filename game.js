@@ -3,6 +3,8 @@ import { CollisionWorld } from './collision.js';
 import { PowerUpSystem } from './powerups.js';
 import { AudioManager } from './audio.js';
 import { UI } from './ui.js';
+import { TouchControls, isTouchDevice } from './touch.js';
+import { Online } from './online.js';
 
 class Game {
   constructor() {
@@ -10,9 +12,13 @@ class Game {
     this.ctx = this.canvas.getContext('2d');
     this.width = 1024;
     this.height = 1024;
-    this.renderScale = 2;
-    this.pixelWidth = this.width * this.renderScale;
-    this.pixelHeight = this.height * this.renderScale;
+    // Phones get a canvas matched to their screen: 2048px costs frame rate there
+    // without being visible.
+    this.renderScale = isTouchDevice()
+      ? Math.max(1, Math.min(2, Math.min(screen.width, screen.height) * (window.devicePixelRatio || 1) / this.width))
+      : 2;
+    this.pixelWidth = Math.round(this.width * this.renderScale);
+    this.pixelHeight = Math.round(this.height * this.renderScale);
     this.canvas.width = this.pixelWidth;
     this.canvas.height = this.pixelHeight;
     this.trailCanvas = document.createElement('canvas');
@@ -39,35 +45,27 @@ class Game {
     this.mode = 'lobby';
     this.switchPauseUntil = 0;
     this.roundMessage = document.querySelector('#round-message');
+    this.simNow = this.now;   // time of the physics step being computed
+    this.net = null;          // HostSession or ClientSession while playing online
+    this.sfxCount = { pickup: 0, crash: 0, win: 0 };
+    this.touch = new TouchControls(this);
+    this.online = new Online(this);
 
     window.addEventListener('keydown', event => {
+      if (event.target instanceof HTMLInputElement && event.target.type !== 'checkbox') return; // typing a name or code
       if (this.ui.handleKeydown(event)) return;
       this.keys.add(event.code);
       if (event.code === 'Space' && this.mode === 'lobby') {
+        if (this.ui.screen !== 'lobby') return;
         event.preventDefault();
         document.querySelector('#play-button').click();
         return;
       }
-      if (event.code === 'Space' && this.mode === 'playing' && this.now < this.startAt) {
-        // Start freeze is over: unfreeze play without touching trails again.
+      if (event.code === 'Space') {
         event.preventDefault();
-        this.startAt = this.now;
-        this.world.refreshImmunity(this.now);
-        this.roundMessage.textContent = '';
-        return;
+        this.advance();
       }
-      if (event.code === 'Space' && (this.mode === 'roundover-message' || this.mode === 'roundover' || this.mode === 'matchover')) {
-        event.preventDefault();
-        if (this.mode !== 'roundover-message') {
-          if (this.mode === 'matchover') {
-            this.players.forEach(player => { player.score = 0; });
-          }
-          this.resetRound();
-        } else {
-          this.advanceAfterWin();
-        }
-      }
-      if (event.code === 'Escape' && this.mode !== 'lobby') this.endMatchToLobby();
+      if (event.code === 'Escape' && this.mode !== 'lobby') this.leaveMatch();
     });
     window.addEventListener('keyup', event => this.keys.delete(event.code));
     // Hot-plug: re-slot pads to human players whenever a controller connects or leaves.
@@ -77,21 +75,66 @@ class Game {
     requestAnimationFrame(time => this.loop(time));
   }
 
+  // Space, a tap or controller A: begin the round / continue after it.
+  advance() {
+    if (this.net) {
+      this.net.advance();
+      return;
+    }
+    if (this.mode === 'playing' && this.now < this.startAt) {
+      this.beginRound();
+    } else if (this.mode === 'roundover-message') {
+      this.advanceAfterWin();
+    } else if (this.mode === 'roundover' || this.mode === 'matchover') {
+      this.nextRound();
+    }
+  }
+
+  // Start freeze is over: unfreeze play without touching trails again.
+  beginRound() {
+    this.startAt = this.now;
+    this.world.refreshImmunity(this.now);
+    this.roundMessage.textContent = '';
+  }
+
+  nextRound() {
+    if (this.mode === 'matchover') this.players.forEach(player => { player.score = 0; });
+    this.resetRound();
+  }
+
+  // Escape, controller B or the exit button.
+  leaveMatch() {
+    if (this.net) this.net.leaveMatch();
+    else this.endMatchToLobby();
+  }
+
+  // Counts every sound so online guests can hear them too.
+  sfx(name) {
+    this.sfxCount[name]++;
+    if (this.ui.soundEnabled) this.audio[name]();
+  }
+
   startMatch(configs, enabledPowerups) {
     this.audio.ensure();
     this.enabledPowerups = enabledPowerups;
     
     // Convert lobby bindings (including any gamepad captures) to Player config format
     const playerConfigs = configs.filter(p => p.enabled).map((cfg, i) => ({
-      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex
+      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex, cid: cfg.cid, remote: cfg.remote
     }));
     
     this.players = playerConfigs.map((cfg, i) => new Player(cfg, i));
     this.refreshPadAssignment(); // controllers slot to human players in connection order
     if (this.players.length < 2) {
-      alert('Enable at least two players.');
+      this.ui.showLobbyError('Enable at least two players.');
       return;
     }
+    const humans = this.players.filter(p => !p.bot).length;
+    if (!this.net && isTouchDevice() && humans > this.touch.maxPlayers) {
+      this.ui.showLobbyError(`Up to ${this.touch.maxPlayers} humans can share one touchscreen.`);
+      return;
+    }
+    this.touch.layout(this.players.filter(p => !p.bot && !p.remote).map(p => ({ id: p.id, color: p.color })));
     this.targetScore = (this.players.length - 1) * 10;
     this.ui.showGame();
     this.mode = 'playing';
@@ -100,6 +143,7 @@ class Game {
 
   resetRound() {
     this.world.clear();
+    this.net?.trailsCleared();
     this.trailCanvasDirty = false;
     this.trailCtx.save();
     this.trailCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -130,12 +174,13 @@ class Game {
     });
     this.startAt = Infinity; // wait for spacebar to begin
     this.mode = 'playing';
-    this.roundMessage.textContent = 'Press Space to start';
+    this.roundMessage.textContent = isTouchDevice() ? 'Tap to start' : 'Press Space to start';
     this.roundMessage.style.color = '#fff';
     this.roundMessage.style.textShadow = '2px 2px 3px #000';
     document.querySelector('#continue-hint').textContent = '';
     document.querySelector('#continue-hint').classList.add('hidden');
     this.ui.updateScores(this.players);
+    this.net?.roundReset();
   }
 
   findSpawn() {
@@ -151,6 +196,7 @@ class Game {
 
   eraseTrails() {
     this.world.clear();
+    this.net?.trailsCleared();
     this.trailCanvasDirty = false;
     this.trailCtx.save();
     this.trailCtx.setTransform(1, 0, 0, 1, 0, 0);
@@ -159,6 +205,10 @@ class Game {
   }
 
   rebuildTrailCanvas() {
+    if (this.mode === 'client') {
+      this.net.rebuildTrailCanvas();
+      return;
+    }
     const identityColors = new Map();
     for (const player of this.players) {
       identityColors.set(
@@ -265,6 +315,7 @@ class Game {
         segment.owner = target.owner;
         segment.trailIdentity = target.identity;
         segment.color = target.color;
+        this.world.touch(segment);
       }
     }
 
@@ -280,14 +331,17 @@ class Game {
     this.now = timestamp;
     const elapsed = Math.min(50, timestamp - this.lastTime);
     this.lastTime = timestamp;
+    this.touch.tick();
     this.pollPadMenu(); // A/Start = Space-like continue, B = Escape (works between rounds too)
     if (this.mode === 'playing') {
       this.accumulator += elapsed;
-      while (this.accumulator >= 1000 / 120) {
-        this.fixedUpdate(1000 / 120 / 1000);
+      while (this.accumulator >= 1000 / 120 && this.mode === 'playing') { // a finished round must keep its result on screen
         this.accumulator -= 1000 / 120;
+        this.simNow = this.now - this.accumulator;
+        this.fixedUpdate(1000 / 120 / 1000);
       }
     }
+    this.net?.frame();
     this.render();
     requestAnimationFrame(time => this.loop(time));
   }
@@ -364,9 +418,11 @@ class Game {
       left = player.leftPressed; // read AFTER the bot decided, not the stale previous frame
       right = player.rightPressed;
     } else {
-      const pad = this.padFor(player);
-      left = this.keys.has(player.keys.left) || (pad ? pad.left : false);
-      right = this.keys.has(player.keys.right) || (pad ? pad.right : false);
+      const steer = player.remote ? this.net.steerFor(player) : this.localSteer(player);
+      left = steer.left;
+      right = steer.right;
+      player.leftPressed = left; // sent to online guests to predict this curve
+      player.rightPressed = right;
     }
     if (player.has('reverse')) [left, right] = [right, left];
     // Pimmel debuff: steering fully disabled, the curve only goes straight.
@@ -456,6 +512,16 @@ class Game {
     player.y = ny;
   }
 
+  // Keyboard, controller and touch input of a human at this device.
+  localSteer(player) {
+    const pad = this.padFor(player);
+    const touch = this.touch.steer(player.id);
+    return {
+      left: this.keys.has(player.keys.left) || (pad ? pad.left : false) || touch.left,
+      right: this.keys.has(player.keys.right) || (pad ? pad.right : false) || touch.right
+    };
+  }
+
   drawTrail(player, ax, ay, bx, by) {
     const radius = player.thickness() / 2;
     const trailColor = player.trailVisualColor || player.color;
@@ -484,6 +550,7 @@ class Game {
       }
     }
     this.world.addSegment(segment);
+    this.net?.trackSegment(player, segment);
   }
 
   // Magnet fields permanently bend nearby trail geometry: bakeMagnetWarps() moves
@@ -671,7 +738,7 @@ class Game {
   refreshPadAssignment() {
     const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(p => p && p.connected) : [];
     const connected = index => index != null && pads.some(p => p.index === index);
-    const humans = this.players.filter(p => !p.bot);
+    const humans = this.players.filter(p => !p.bot && !p.remote);
     const taken = new Set();
     for (const player of humans) {
       if (!connected(player.padIndex)) {
@@ -1194,7 +1261,7 @@ class Game {
     if (!player.alive) return;
     player.alive = false;
     this.deathOrder.push(player);
-    if (this.ui.soundEnabled) this.audio.crash();
+    this.sfx('crash');
   }
 
   finishRound(survivors) {
@@ -1217,7 +1284,7 @@ class Game {
       this.matchWinner = winner;
       this.showWinBanner(`${winner.name.toUpperCase()} WINS!`, winner.color);
       document.querySelector('#continue-hint').textContent = '';
-      if (this.ui.soundEnabled) this.audio.win();
+      this.sfx('win');
     } else {
       const name = survivors.length === 1 ? `${survivors[0].name} wins round` : 'Tie';
       const survivorColor = survivors.length >= 1 ? survivors[0].color : '#e5c100';
@@ -1243,7 +1310,7 @@ class Game {
   advanceAfterWin() {
     if (this.mode !== 'roundover-message') return false;
     this.mode = 'roundover';
-    this.roundMessage.textContent = 'Press Space for next round';
+    this.roundMessage.textContent = isTouchDevice() ? 'Tap for next round' : 'Press Space for next round';
     this.roundMessage.style.color = '#fff';
     this.roundMessage.style.textShadow = '2px 2px 3px #000';
     document.querySelector('#continue-hint').classList.remove('hidden');
@@ -1276,6 +1343,7 @@ class Game {
 
     // Back to logical coordinates (world units) for everything below.
     this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+    if (this.mode === 'client') this.net.drawLiveTrails(this.ctx);
     this.ctx.save();
     this.ctx.strokeStyle = '#E5C100';
     this.ctx.lineWidth = 6;

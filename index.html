@@ -2,17 +2,68 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#1a1a1a">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Curve Fieber">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon-192.png">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
   <title>Curve Fieber</title>
   <link rel="stylesheet" href="styles.css">
 </head>
 <body>
   <main id="app">
-    <section id="lobby" class="screen">
+    <section id="home" class="screen menu-screen">
       <header class="logo"><span>CURVE</span> <strong>FIEBER</strong></header>
       <div class="lobby-panel">
+        <h2>EVERYONE ON THEIR OWN PHONE</h2>
+        <label class="field">Your name
+          <input id="player-name" type="text" maxlength="12" autocomplete="off" autocapitalize="words" spellcheck="false">
+        </label>
+        <div class="join-row">
+          <input id="room-code" type="text" maxlength="4" placeholder="CODE" aria-label="Room code" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button id="join-room" class="secondary-button">JOIN</button>
+        </div>
+        <button id="create-room" class="primary-button">CREATE ROOM</button>
+        <p id="online-error" class="form-error" role="alert"></p>
+        <h2>ALL ON THIS DEVICE</h2>
+        <button id="open-local" class="secondary-button wide">SHARE ONE SCREEN</button>
+      </div>
+    </section>
+
+    <section id="online-lobby" class="screen menu-screen hidden">
+      <div class="lobby-panel">
+        <div class="room-head">
+          <button id="leave-room" class="back-button" aria-label="Leave room">&larr;</button>
+          <div><h2>ROOM CODE</h2><div id="room-code-label" class="room-code"></div></div>
+          <div id="room-qr" class="room-qr"></div>
+        </div>
+        <p id="room-hint" class="room-hint"></p>
+        <button id="share-room" class="secondary-button wide">SHARE LINK</button>
         <h2>PLAYERS</h2>
+        <div id="online-players"></div>
+        <div id="host-options">
+          <div class="bot-row"><span>Bots</span>
+            <button id="bots-minus" class="step-button" aria-label="Fewer bots">&minus;</button>
+            <b id="bot-count">0</b>
+            <button id="bots-plus" class="step-button" aria-label="More bots">+</button>
+          </div>
+          <div id="online-powerups"></div>
+          <button id="start-online" class="primary-button sticky-button">PLAY</button>
+        </div>
+        <p id="guest-wait" class="room-hint">Waiting for the host to start.</p>
+      </div>
+    </section>
+
+    <section id="lobby" class="screen menu-screen hidden">
+      <header class="logo"><span>CURVE</span> <strong>FIEBER</strong></header>
+      <div class="lobby-panel">
+        <div class="panel-top"><button id="close-local" class="back-button" aria-label="Back">&larr;</button><h2>PLAYERS</h2></div>
         <div id="player-list"></div>
+        <div id="local-powerups"><div id="powerup-settings">
         <div class="section-head">
           <h2>POWER-UPS</h2>
           <div id="power-presets">
@@ -22,7 +73,9 @@
           </div>
         </div>
         <div id="power-toggle-list" class="power-grid"></div>
-        <button id="play-button" class="primary-button">PLAY</button>
+        </div></div>
+        <p id="lobby-error" class="form-error" role="alert"></p>
+        <button id="play-button" class="primary-button sticky-button">PLAY</button>
       </div>
     </section>
 
@@ -39,9 +92,11 @@
         <div class="game-options">
           <button id="music-toggle" class="game-option">Music: <b>off</b></button>
           <button id="sound-toggle" class="game-option">Sound: <b>on</b></button>
+          <button id="exit-match" class="game-option" aria-label="Leave match">Exit</button>
         </div>
         <div id="continue-hint" class="continue-hint hidden">Space to<br>continue</div>
       </aside>
+      <div id="touch-pads"></div>
     </section>
   </main>
   <script type="module">

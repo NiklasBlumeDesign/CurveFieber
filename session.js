@@ -1,0 +1,583 @@
+import { Player } from './player.js';
+import { POWER_TYPES } from './powerups.js';
+import { TrailSender, TrailReceiver } from './trail-sync.js';
+
+// One phone (the host) runs the whole game. Guests send their steering and draw
+// what the host reports. To make up for the way there and back, guests move
+// their own curve ahead with their latest steering; the host's word is final.
+
+const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser'];
+const COUNTDOWN = 3000;
+const LOG_LIMIT = 2200;       // characters of unconfirmed trail data per message
+const MAX_PREDICTION = 500;
+const STEP = 1000 / 120;
+export const MAX_PLAYERS = 6;
+
+const number = value => (Number.isFinite(value) ? value : 0);
+export const cleanName = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 12) || 'Player';
+
+export class HostSession {
+  constructor(game, transport, me) {
+    this.game = game;
+    this.transport = transport;
+    this.me = me;
+    this.guests = [];           // { cid, name, id, online, log, ... } in joining order
+    this.bots = 0;
+    this.inputDelay = transport.reliable ? 20 : 45; // evens out uneven delivery
+    this.trails = new TrailSender(game.world);
+    this.clearCount = 0;
+    this.epoch = 0;             // new whenever guests must restart reading the log
+    this.log = [];              // { seq, text } not confirmed by everyone yet
+    this.nextSeq = 0;
+    this.goAt = Infinity;
+    this.lastPublish = 0;
+    this.lastResync = 0;
+    transport.onData = (id, data) => this.receive(id, data);
+    transport.onLeave = id => this.guestLeft(id);
+    this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
+  }
+
+  roster() {
+    return [{ cid: this.me.cid, name: this.me.name, online: true }, ...this.guests];
+  }
+
+  lobbyPlayers() {
+    const humans = this.roster().slice(0, MAX_PLAYERS);
+    this.bots = Math.max(0, Math.min(this.bots, MAX_PLAYERS - humans.length));
+    const players = humans.map((human, i) => ({ ...human, color: this.game.ui.players[i].color, kind: 'human' }));
+    for (let i = 0; i < this.bots; i++) {
+      const slot = this.game.ui.players[players.length];
+      players.push({ cid: null, name: slot.name, color: slot.color, kind: 'bot', personality: slot.personality, online: true });
+    }
+    return players;
+  }
+
+  receive(id, data) {
+    if (!data || typeof data.c !== 'string' || !data.c || data.c === this.me.cid) return;
+    let guest = this.guests.find(g => g.cid === data.c);
+    if (!guest) {
+      if (this.guests.length >= MAX_PLAYERS - 1) return;
+      guest = { cid: data.c.slice(0, 16), log: [], lastInput: -1, offset: null, ack: -1, ackAt: performance.now() };
+      this.guests.push(guest);
+    }
+    const now = performance.now();
+    const clock = number(data.t);
+    if (guest.id !== id) { // new or returned after a reload
+      guest.id = id;
+      guest.log = [];
+      guest.lastInput = -1;
+      guest.offset = null;
+    }
+    const changed = !guest.online || guest.name !== cleanName(data.n);
+    guest.online = true;
+    guest.name = cleanName(data.n);
+    // Guest clock -> host clock, following the fastest deliveries.
+    const offset = now - clock;
+    guest.offset = guest.offset === null || offset < guest.offset ? offset : guest.offset + (offset - guest.offset) * .02;
+    for (const entry of Array.isArray(data.i) ? data.i.slice(-8) : []) {
+      if (!Array.isArray(entry) || !(entry[0] > guest.lastInput)) continue;
+      guest.lastInput = entry[0];
+      guest.log.push({ time: number(entry[1]), bits: entry[2] & 3 });
+    }
+    if (guest.log.length > 60) guest.log.splice(0, guest.log.length - 60);
+    if (Array.isArray(data.a) && data.a[0] === this.epoch && data.a[1] > guest.ack) {
+      guest.ack = data.a[1];
+      guest.ackAt = now;
+    }
+    if (data.r === this.epoch && data.r !== undefined && now - this.lastResync > 2000) this.resync();
+    if (changed) this.onRoster?.();
+  }
+
+  guestLeft(id) {
+    const guest = this.guests.find(g => g.id === id);
+    if (!guest) return;
+    guest.online = false;
+    guest.log = [];
+    if (this.game.mode === 'lobby') this.guests.splice(this.guests.indexOf(guest), 1);
+    this.onRoster?.();
+  }
+
+  // The guest's steering for the physics step being computed.
+  steerFor(player) {
+    const guest = this.guests.find(g => g.cid === player.cid);
+    let bits = 0;
+    if (guest?.online && guest.offset !== null) {
+      const time = this.game.simNow - guest.offset - this.inputDelay;
+      for (const entry of guest.log) {
+        if (entry.time > time) break;
+        bits = entry.bits;
+      }
+    }
+    return { left: !!(bits & 1), right: !!(bits & 2) };
+  }
+
+  start() {
+    this.guests = this.guests.filter(guest => guest.online);
+    const configs = this.lobbyPlayers().map(player => ({
+      ...player, enabled: true, left: 'ArrowLeft', right: 'ArrowRight', remote: player.kind === 'human' && player.cid !== this.me.cid
+    }));
+    if (configs.length < 2) return false;
+    this.game.startMatch(configs, this.game.ui.enabledPowerups);
+    return true;
+  }
+
+  advance() {
+    const { game } = this;
+    if (game.mode === 'roundover-message' || game.mode === 'matchover') {
+      const present = game.players.filter(p => this.isPresent(p));
+      if (present.length < 2) this.leaveMatch();
+      else game.nextRound();
+    }
+  }
+
+  isPresent(player) {
+    return !player.remote || !!this.guests.find(g => g.cid === player.cid)?.online;
+  }
+
+  leaveMatch() {
+    this.game.mode = 'lobby';
+    this.guests = this.guests.filter(guest => guest.online);
+    this.game.ui.show('online-lobby');
+    this.onRoster?.();
+    this.publish();
+  }
+
+  // Called by the game when a new round is set up: count down, then go.
+  roundReset() {
+    this.goAt = this.game.now + COUNTDOWN;
+    for (const player of this.game.players) {
+      if (this.isPresent(player)) continue;
+      player.alive = false;
+      this.game.deathOrder.push(player);
+    }
+  }
+
+  trailsCleared() {
+    this.trails.clear();
+    this.clearCount++;
+    this.restartLog();
+  }
+
+  trackSegment(player, segment) {
+    this.trails.add(player, segment);
+  }
+
+  restartLog() {
+    this.epoch++;
+    this.log = [];
+    this.nextSeq = 0;
+    for (const guest of this.guests) {
+      guest.ack = -1;
+      guest.ackAt = performance.now();
+    }
+  }
+
+  // Someone missed trail data: send every trail once more.
+  resync() {
+    this.lastResync = performance.now();
+    this.restartLog();
+    this.trails.markAllDirty();
+  }
+
+  frame() {
+    const { game } = this;
+    if (game.mode === 'lobby') return;
+    if (game.mode === 'playing' && this.goAt !== Infinity) {
+      if (game.now >= this.goAt) {
+        this.goAt = Infinity;
+        game.beginRound();
+      } else {
+        game.roundMessage.textContent = String(Math.ceil((this.goAt - game.now) / 1000));
+      }
+    }
+    const over = game.mode === 'roundover-message' || game.mode === 'matchover';
+    game.roundMessage.dataset.sub = over ? (game.mode === 'matchover' ? 'Tap for a new match' : 'Tap for next round') : '';
+    if (game.now - this.lastPublish >= 32) {
+      this.lastPublish = game.now;
+      this.publish();
+    }
+  }
+
+  publish() {
+    const { game } = this;
+    const lobby = game.mode === 'lobby';
+    const players = lobby ? this.lobbyPlayers() : game.players;
+    const message = {
+      m: lobby ? 'lobby' : 'play',
+      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0])
+    };
+    if (!lobby) this.addMatchState(message);
+    const sent = this.transport.publish(message);
+    if (sent && this.transport.reliable) this.log = [];
+  }
+
+  addMatchState(message) {
+    const { game } = this;
+    const now = performance.now();
+    if (!this.transport.reliable) {
+      // Keep repeating what a guest may have missed, but do not let one sleeping
+      // phone hold up the others.
+      const waiting = this.guests.filter(g => g.online && (g.ack >= this.nextSeq - 1 || now - g.ackAt < 2500));
+      for (const guest of this.guests) if (guest.ack >= this.nextSeq - 1) guest.ackAt = now;
+      const confirmed = Math.min(this.nextSeq - 1, ...waiting.map(g => g.ack));
+      this.log = this.log.filter(entry => entry.seq > confirmed);
+    }
+    let size = this.log.reduce((sum, entry) => sum + entry.text.length, 0);
+    const colors = game.players.map(p => p.color);
+    while (size < LOG_LIMIT / 2) {
+      const text = this.trails.take(colors);
+      if (!text) break;
+      this.log.push({ seq: this.nextSeq++, text });
+      size += text.length;
+    }
+    const running = game.mode === 'playing' && game.now >= game.startAt && game.now >= game.switchPauseUntil;
+    const text = game.roundMessage.textContent;
+    Object.assign(message, {
+      go: running ? 1 : 0,
+      ps: game.players.map(p => this.playerState(p)),
+      it: game.powerups.items.map(item => [POWER_TYPES.indexOf(item.type), Math.round(item.x), Math.round(item.y)]),
+      wp: game.now < game.wallPassUntil ? 1 : 0,
+      sc: game.players.map(p => p.score),
+      fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win],
+      ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
+      cl: this.clearCount,
+      ep: this.epoch,
+      sq: this.log.length ? this.log[0].seq : this.nextSeq,
+      lg: this.log.map(entry => entry.text)
+    });
+  }
+
+  playerState(player) {
+    let flags = 0;
+    FLAGS.forEach((name, i) => { if (player.has(name)) flags |= 1 << i; });
+    const penDown = !(player.gapRemaining > 0) && !player.has('ghost');
+    const bits = (player.leftPressed ? 1 : 0) | (player.rightPressed ? 2 : 0) | (player.lastSharpLeft ? 4 : 0) |
+      (player.lastSharpRight ? 8 : 0) | (penDown ? 16 : 0) | (player.alive ? 32 : 0);
+    const guest = player.remote ? this.guests.find(g => g.cid === player.cid) : null;
+    // Guest clock time up to which its steering is contained in this position.
+    const until = guest?.offset != null ? Math.round(this.game.simNow - guest.offset - this.inputDelay) : 0;
+    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until];
+  }
+
+  close() {
+    clearInterval(this.timer);
+    this.game.world.onChange = null;
+    this.transport.close();
+  }
+}
+
+export class ClientSession {
+  constructor(game, transport, me) {
+    this.game = game;
+    this.transport = transport;
+    this.me = me;
+    this.trails = new TrailReceiver();
+    this.inputs = [];           // [number, time, bits]
+    this.inputCount = 0;
+    this.epoch = null;
+    this.ack = -1;
+    this.clearCount = null;
+    this.missing = false;
+    this.state = null;
+    this.lastPublish = 0;
+    this.lastHeard = performance.now();
+    this.live = [];
+    transport.onData = (id, data) => this.receive(data);
+    this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
+    this.publish();
+  }
+
+  publish() {
+    const message = { c: this.me.cid, n: this.me.name, t: Math.round(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack] };
+    if (this.missing) message.r = this.epoch;
+    this.lastPublish = performance.now();
+    this.transport.publish(message);
+  }
+
+  receive(data) {
+    if (!data || !Array.isArray(data.ro)) return;
+    this.lastHeard = performance.now();
+    this.rosterRows = data.ro.slice(0, MAX_PLAYERS).map(row => ({
+      name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human'
+    }));
+    if (data.m !== 'play') {
+      if (this.game.mode === 'client') {
+        this.game.mode = 'lobby';
+        this.game.ui.show('online-lobby');
+      }
+      this.state = null;
+      this.onRoster?.();
+      return;
+    }
+    if (!Array.isArray(data.ps) || data.ps.length !== this.rosterRows.length) return;
+    if (this.game.mode !== 'client') this.enterMatch();
+    this.syncPlayers();
+    this.applyTrails(data);
+    this.state = data;
+    this.stateAt = performance.now();
+    this.applyExtras(data);
+  }
+
+  enterMatch() {
+    const { game } = this;
+    game.mode = 'client';
+    this.rosterKey = '';
+    this.scoreKey = '';
+    this.sounds = null;
+    game.ui.showGame();
+  }
+
+  syncPlayers() {
+    const key = JSON.stringify(this.rosterRows);
+    if (key === this.rosterKey) return;
+    this.rosterKey = key;
+    const { game } = this;
+    game.players = this.rosterRows.map((row, i) => new Player({
+      ...row, enabled: true, left: 'ArrowLeft', right: 'ArrowRight', remote: row.cid !== this.me.cid
+    }, i));
+    game.players.forEach(player => { player.shift = { x: 0, y: 0 }; });
+    this.own = game.players.find(player => player.cid === this.me.cid) || null;
+    game.touch.layout(this.own ? [{ id: this.own.id, color: this.own.color }] : []);
+    game.refreshPadAssignment();
+  }
+
+  applyTrails(data) {
+    if (data.cl !== this.clearCount) {
+      this.clearCount = data.cl;
+      this.trails.clear();
+      this.repaint = true;
+    }
+    if (data.ep !== this.epoch) {
+      this.epoch = data.ep;
+      this.ack = -1;
+      this.missing = false;
+    }
+    if (!Array.isArray(data.lg)) return;
+    if (data.sq > this.ack + 1) this.missing = true; // joined late or lost something
+    data.lg.forEach((text, i) => {
+      const seq = data.sq + i;
+      if (seq <= this.ack || typeof text !== 'string') return;
+      this.ack = seq;
+      if (this.trails.apply(text, piece => this.paint(piece))) this.repaint = true;
+    });
+  }
+
+  applyExtras(data) {
+    const { game } = this;
+    game.powerups.items = (Array.isArray(data.it) ? data.it : [])
+      .filter(item => POWER_TYPES[item?.[0]])
+      .map(item => ({ type: POWER_TYPES[item[0]], x: number(item[1]), y: number(item[2]) }));
+    const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
+    if (this.sounds && game.ui.soundEnabled) {
+      ['pickup', 'crash', 'win'].forEach((name, i) => { if (fx[i] > this.sounds[i]) game.audio[name](); });
+    }
+    this.sounds = fx;
+    const scoreKey = JSON.stringify([data.sc, this.rosterKey, data.ps.map(p => p[4] & 32)]);
+    if (scoreKey !== this.scoreKey) {
+      this.scoreKey = scoreKey;
+      game.players.forEach((player, i) => {
+        player.score = number(data.sc?.[i]);
+        player.alive = !!(data.ps[i][4] & 32);
+      });
+      game.ui.updateScores(game.players);
+    }
+  }
+
+  showMessage() {
+    const { game } = this;
+    const el = game.roundMessage;
+    const silent = performance.now() - this.lastHeard > 2000;
+    const ms = this.state.ms;
+    const key = silent ? 'silent' : JSON.stringify(ms) + !!this.own;
+    if (key === this.messageKey) return;
+    this.messageKey = key;
+    el.dataset.sub = '';
+    if (silent) {
+      el.textContent = 'Waiting for the host…';
+      el.style.color = '#fff';
+      el.style.textShadow = '2px 2px 3px #000';
+    } else if (Array.isArray(ms)) {
+      if (ms[2]) {
+        game.showWinBanner(String(ms[0]), String(ms[1]));
+        el.dataset.sub = 'The host continues';
+      } else {
+        el.textContent = String(ms[0]);
+        el.style.color = String(ms[1]);
+        el.style.textShadow = '2px 2px 3px #000';
+      }
+    } else {
+      el.textContent = '';
+    }
+    if (!this.own && !silent) el.dataset.sub = 'You join in the next match';
+  }
+
+  bitsAt(time) {
+    let bits = 0;
+    for (const input of this.inputs) {
+      if (input[1] > time) break;
+      bits = input[2];
+    }
+    return bits;
+  }
+
+  frame() {
+    const { game } = this;
+    if (game.mode !== 'client' || !this.state) return;
+    const now = performance.now();
+    if (this.own) {
+      const steer = game.localSteer(this.own);
+      const bits = (steer.left ? 1 : 0) | (steer.right ? 2 : 0);
+      if (bits !== (this.inputs.at(-1)?.[2] ?? 0)) {
+        this.inputs.push([this.inputCount++, Math.round(now), bits]);
+        if (this.inputs.length > 60) this.inputs.shift();
+        this.publish();
+      }
+    }
+    if (now - this.lastPublish > (this.transport.reliable ? 100 : 45)) this.publish();
+
+    const decay = Math.exp(-Math.min(100, now - (this.lastFrame ?? now)) / 70);
+    this.lastFrame = now;
+    this.live = [];
+    const news = this.shown && this.shown.state !== this.state && this.shown.state.cl === this.state.cl &&
+      this.shown.state.ps.length === this.state.ps.length;
+    game.players.forEach((player, i) => {
+      // When news arrives, glide from the predicted to the reported position.
+      if (news) {
+        this.predict(player, this.shown.state, i, now, this.shown.at);
+        const before = { x: player.x, y: player.y };
+        this.predict(player, this.state, i, now, this.stateAt);
+        player.shift.x += before.x - player.x;
+        player.shift.y += before.y - player.y;
+        if (Math.hypot(player.shift.x, player.shift.y) > 45) player.shift = { x: 0, y: 0 };
+      }
+      const path = this.predict(player, this.state, i, now, this.stateAt);
+      player.shift.x *= decay;
+      player.shift.y *= decay;
+      const last = path[path.length - 1];
+      player.x += player.shift.x;
+      player.y += player.shift.y;
+      path[path.length - 1] = [last[0] + player.shift.x, last[1] + player.shift.y];
+      if (player.alive && (this.state.ps[i][4] & 16)) this.live.push({ player, path });
+    });
+    this.shown = { state: this.state, at: this.stateAt };
+    game.wallPassUntil = this.state.wp ? game.now + 1000 : 0;
+    this.showMessage();
+    if (this.repaint && now - (this.lastRepaint || 0) > 60) game.trailCanvasDirty = true;
+  }
+
+  // Puts the player where the reported state plus elapsed time says, and returns
+  // the path travelled since that report.
+  predict(player, state, index, now, receivedAt) {
+    const [x, y, angle, flags, bits, until] = state.ps[index].map(number);
+    player.x = x / 10;
+    player.y = y / 10;
+    player.angle = angle / 1000;
+    player.alive = !!(bits & 32);
+    player.status = {};
+    FLAGS.forEach((name, i) => { if (flags & (1 << i)) player.status[name] = 1; });
+    let sharpLeft = !!(bits & 4);
+    let sharpRight = !!(bits & 8);
+    const path = [[player.x, player.y]];
+    if (!state.go || !player.alive) return path;
+    const own = player === this.own && until > 0;
+    const from = own ? until : receivedAt;
+    const span = Math.max(0, Math.min(own ? MAX_PREDICTION : 150, now - from));
+    const wallPass = player.has('ghost') || player.has('wallpass') || state.wp;
+    for (let elapsed = STEP; elapsed <= span; elapsed += STEP) {
+      const steer = own ? this.bitsAt(from + elapsed) : bits & 3;
+      let left = !!(steer & 1);
+      let right = !!(steer & 2);
+      if (player.has('reverse')) [left, right] = [right, left];
+      if (player.has('nosteer')) left = right = false;
+      if (player.has('sharp') && !player.has('nosteer')) {
+        if (own || !bits) {
+          if (left && !sharpLeft) player.angle -= Math.PI / 2;
+          if (right && !sharpRight) player.angle += Math.PI / 2;
+        }
+        sharpLeft = left;
+        sharpRight = right;
+      } else {
+        player.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * STEP / 1000;
+      }
+      let nx = player.x + Math.cos(player.angle) * player.speed() * STEP / 1000;
+      let ny = player.y + Math.sin(player.angle) * player.speed() * STEP / 1000;
+      if (wallPass) {
+        nx = (nx + this.game.width) % this.game.width;
+        ny = (ny + this.game.height) % this.game.height;
+      } else if (!this.game.pointInsideArena(nx, ny, player.thickness() / 2)) {
+        break;
+      }
+      player.x = nx;
+      player.y = ny;
+      path.push([nx, ny]);
+    }
+    return path;
+  }
+
+  paint(piece) {
+    const ctx = this.game.trailCtx;
+    ctx.strokeStyle = this.game.players[piece.color]?.color || '#ffffff';
+    ctx.lineWidth = piece.radius * 2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(piece.ax, piece.ay);
+    ctx.lineTo(piece.bx, piece.by);
+    ctx.stroke();
+  }
+
+  rebuildTrailCanvas() {
+    const { game } = this;
+    const ctx = game.trailCtx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, game.trailCanvas.width, game.trailCanvas.height);
+    ctx.restore();
+    // One path per color and width keeps this fast with thousands of pieces.
+    const groups = new Map();
+    for (const piece of this.trails.pieces.values()) {
+      const key = `${piece.color}/${piece.radius}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(piece);
+    }
+    ctx.lineCap = 'round';
+    for (const pieces of groups.values()) {
+      ctx.strokeStyle = game.players[pieces[0].color]?.color || '#ffffff';
+      ctx.lineWidth = pieces[0].radius * 2;
+      ctx.beginPath();
+      for (const piece of pieces) {
+        ctx.moveTo(piece.ax, piece.ay);
+        ctx.lineTo(piece.bx, piece.by);
+      }
+      ctx.stroke();
+    }
+    game.trailCanvasDirty = false;
+    this.repaint = false;
+    this.lastRepaint = performance.now();
+  }
+
+  // The stretch between the last reported trail and the predicted heads.
+  drawLiveTrails(ctx) {
+    for (const { player, path } of this.live) {
+      ctx.strokeStyle = player.color;
+      ctx.lineWidth = player.thickness();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      path.forEach(([x, y], i) => {
+        const jump = i && Math.hypot(x - path[i - 1][0], y - path[i - 1][1]) > 60; // passed through the border
+        if (!i || jump) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.stroke();
+    }
+  }
+
+  advance() {} // only the host continues
+
+  leaveMatch() { this.onLeave?.(); }
+
+  close() {
+    clearInterval(this.timer);
+    this.transport.close();
+  }
+}

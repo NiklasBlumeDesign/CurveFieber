@@ -44,6 +44,7 @@ export class UI {
     this.soundEnabled = true;
     this.musicEnabled = false;
     this.binding = null;
+    this.screen = 'home';
     this.capturedPadIndex = null; // pad whose last press was consumed as a key binding
     this.buildLobby();
   }
@@ -209,13 +210,19 @@ export class UI {
     }, 30); // Poll every 30ms (~33fps) for responsive capture without excessive CPU load
   }
 
-  showGame() {
-    document.querySelector('#lobby').classList.add('hidden');
-    document.querySelector('#game-screen').classList.remove('hidden');
+  // Screens: home (choose a mode), lobby (one device), online-lobby, game-screen.
+  show(screen) {
+    this.screen = screen;
+    for (const id of ['home', 'lobby', 'online-lobby', 'game-screen']) {
+      document.querySelector(`#${id}`).classList.toggle('hidden', id !== screen);
+    }
+    this.showLobbyError('');
   }
-  showLobby() {
-    document.querySelector('#game-screen').classList.add('hidden');
-    document.querySelector('#lobby').classList.remove('hidden');
+  showGame() { this.show('game-screen'); }
+  showLobby() { this.show('lobby'); }
+
+  showLobbyError(text) {
+    document.querySelector('#lobby-error').textContent = text;
   }
 
   updateScores(players) {
@@ -227,7 +234,8 @@ export class UI {
       const row = document.createElement('div');
       row.className = `score-row${player.alive ? '' : ' dead'}`;
       row.innerHTML = `<span class="score-color" style="background:${player.color}"></span>
-        <span class="score-name">${player.name}</span><span class="score-value">${player.score}</span>`;
+        <span class="score-name"></span><span class="score-value">${player.score}</span>`;
+      row.querySelector('.score-name').textContent = player.name; // online names are typed by guests
       list.appendChild(row);
     });
   }

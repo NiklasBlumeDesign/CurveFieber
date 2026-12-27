@@ -11,6 +11,12 @@ export class CollisionWorld {
     // Disks ({x, y, R} — one per field bake) whose pixels must be repainted from
     // the freshly bent segment geometry. game.js drains this after each render.
     this.pendingRepaints = [];
+    // Called with a segment whose shape, color or existence changed (online play).
+    this.onChange = null;
+  }
+
+  touch(segment) {
+    if (this.onChange) this.onChange(segment);
   }
 
   markFieldPaint(f) {
@@ -119,8 +125,9 @@ export class CollisionWorld {
       c.naturalLen = Math.hypot(bx - ax, by - ay);
       return c;
     };
-    this.addSegment(mk(s.ax, s.ay, mx, my));
-    this.addSegment(mk(mx, my, s.bx, s.by));
+    const halves = [mk(s.ax, s.ay, mx, my), mk(mx, my, s.bx, s.by)];
+    halves.forEach(half => this.addSegment(half));
+    if (this.onChange) this.onChange(s, halves);
   }
 
   // Re-index a segment: drop it from the buckets recorded in its _cells membership
@@ -138,6 +145,7 @@ export class CollisionWorld {
     }
     segment._cells = [];
     this.addSegment(segment, segment.owner);
+    this.touch(segment);
   }
 
   clear() {
@@ -190,10 +198,12 @@ export class CollisionWorld {
           if (this.segmentDistance(x, y, segment.ax, segment.ay, segment.bx, segment.by) <= radius + segment.radius) {
             bucket.splice(i, 1);
             touched.add(segment);
+            segment.erased = true;
           }
         }
       }
     }
+    for (const segment of touched) this.touch(segment);
     return touched;
   }
 
