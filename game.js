@@ -8,6 +8,7 @@ import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { ClientSession } from './session.js';
 import { Online } from './online.js';
+import { SpecialRounds } from './special.js';
 
 const TIME_TRAVEL = 2000;     // ms
 const REWIND_TIME = 1000;     // ms, how long the way back takes
@@ -68,6 +69,7 @@ class Game {
     this.bombs = [];          // { x, y, at }: `at` is when it goes off
     this.effects = [];
     this.sfxCount = { pickup: 0, crash: 0, win: 0, beep: 0, boom: 0 };
+    this.special = new SpecialRounds(this);
     this.touch = new TouchControls(this);
     this.online = new Online(this);
 
@@ -173,6 +175,7 @@ class Game {
     this.targetScore = (this.players.length - 1) * 10;
     this.ui.showGame();
     this.mode = 'playing';
+    this.special.reset();
     this.resetRound();
   }
 
@@ -184,6 +187,7 @@ class Game {
     this.trailCtx.setTransform(1, 0, 0, 1, 0, 0);
     this.trailCtx.clearRect(0, 0, this.trailCanvas.width, this.trailCanvas.height);
     this.trailCtx.restore();
+    this.special.pick();
     this.powerups.reset();
     this.wallPassUntil = 0;
     this.portals = null;
@@ -379,6 +383,7 @@ class Game {
       }
     }
     this.net?.frame();
+    this.special.frame();
     this.render();
     requestAnimationFrame(time => this.loop(time));
   }

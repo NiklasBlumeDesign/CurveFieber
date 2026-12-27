@@ -201,6 +201,23 @@ body {
   pointer-events: none;
 }
 .round-message:empty { display: none; }
+/* Names a special round until it starts. */
+.round-name {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 14%;
+  text-align: center;
+  color: #fff;
+  text-shadow: 2px 2px 3px #000;
+  pointer-events: none;
+}
+.round-name:empty { display: none; }
+.round-name small, .round-name strong, .round-name span { display: block; }
+.round-name small { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
+.round-name strong { margin: 4px 0; color: var(--gold); font-size: 44px; font-weight: 900; letter-spacing: 3px; }
+.round-name span { font-size: 18px; }
+.rounds-head { margin-top: 18px; }
 #scoreboard {
   position: relative;
   padding: 24px 14px 18px 12px;

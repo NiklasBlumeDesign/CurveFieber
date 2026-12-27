@@ -1,4 +1,5 @@
 import { POWER_TYPES } from './powerups.js';
+import { SPECIAL_ROUNDS } from './special.js';
 
 export const ROSTER = [
   { name: 'Pinky', color: '#FF66CC', left: 'ArrowLeft', right: 'ArrowRight' },
@@ -41,6 +42,7 @@ export class UI {
       personality: randomPersonality() // every player gets a random character; only bots use it
     }));
     this.enabledPowerups = Object.fromEntries(POWER_TYPES.map(type => [type.id, true]));
+    this.enabledRounds = Object.fromEntries(SPECIAL_ROUNDS.map(type => [type.id, true]));
     this.soundEnabled = true;
     this.musicChoice = null; // on or off once someone chose, otherwise the game decides
     try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
@@ -118,6 +120,20 @@ export class UI {
         button.classList.toggle('off', !this.enabledPowerups[type.id]);
       });
       powerList.appendChild(button);
+    });
+    const roundList = document.querySelector('#round-toggle-list');
+    roundList.innerHTML = '';
+    SPECIAL_ROUNDS.forEach(type => {
+      const button = document.createElement('button');
+      button.className = 'power-toggle';
+      button.dataset.round = type.id;
+      button.title = type.label;
+      button.innerHTML = `<img class="power-icon" src="${type.icon}" alt=""><span>${type.label}</span>`;
+      button.addEventListener('click', () => {
+        this.enabledRounds[type.id] = !this.enabledRounds[type.id];
+        button.classList.toggle('off', !this.enabledRounds[type.id]);
+      });
+      roundList.appendChild(button);
     });
     // Preset buttons (filter-style pills) bulk-set all power-up toggles.
     const PRESETS = {

@@ -49,6 +49,30 @@ export class AudioManager {
     thump.start(start);
     thump.stop(start + duration);
   }
+  // The low growl of an earthquake, trembling, for `duration` seconds.
+  rumble(duration) {
+    this.ensure();
+    const { ctx } = this;
+    const start = ctx.currentTime;
+    const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * duration), ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / ctx.sampleRate;
+      samples[i] = (Math.random() * 2 - 1) * (.65 + .35 * Math.sin(t * 57) * Math.sin(t * 23));
+    }
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 320;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.exponentialRampToValueAtTime(.4, start + duration * .3);
+    gain.gain.setValueAtTime(.4, start + duration * .7);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+    noise.connect(filter).connect(gain).connect(ctx.destination);
+    noise.start(start);
+  }
   win() {
     [440, 554, 659, 880].forEach((f, i) => this.tone(f, .25, 'triangle', .045, i * .13));
   }

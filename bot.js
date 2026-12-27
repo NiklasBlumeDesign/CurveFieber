@@ -54,11 +54,12 @@ export class BotBrain {
     if (state.replanIn <= 0 && this.plannedAt !== this.game.now) {
       this.plannedAt = this.game.now;
       state.replanIn = this.game.frameTime > 21 ? REPLAN * 1.7 : REPLAN; // spare a phone that cannot keep up
+      state.replanIn *= 1 + 1.5 * this.game.special.strength; // an earthquake troubles bots as well
       this.refreshMap(now);
       state.plan = this.plan(player, state, now);
       state.time = 0;
     }
-    let turn = state.plan ? this.actionAt(state.plan, state.time) : 0;
+    let turn = state.plan ? this.actionAt(state.plan, state.time - .1 * this.game.special.strength) : 0;
     if (state.plan && player.cornerAngle()) {
       // Every press turns by the whole corner at once, so press once per decision.
       const decision = this.decisionAt(state.plan, state.time);
