@@ -292,7 +292,7 @@ export class BotBrain {
       let radius = self.player.baseRadius;
       if (self.fat > t) radius *= 2;
       if (self.slim > t) radius *= .5;
-      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius - (game.special.inset ? 9 * t : 0); // walls that close in
+      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius - (game.special.inset ? 6 * t : 0); // walls that close in
       if (self.throughWalls > t) {
         x = game.wrap(x);
         y = game.wrap(y);

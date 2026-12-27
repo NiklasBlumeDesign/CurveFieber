@@ -28,9 +28,9 @@ export const POWER_TYPES = [
   { id: 'wall-pass', name: 'Wall Pass', border: '#3399ff', kind: 'global', symbol: '↔', icon: './textures/through_wall_blue_a.png' },
   { id: 'switch', name: 'Switch', border: '#3399ff', kind: 'global', symbol: '⇄', icon: './textures/switch_blue_a.png' },
   // Two linked gates: whoever drives into one comes out of the other.
-  { id: 'portals', name: 'Portals', border: '#3399ff', kind: 'global', symbol: '∞', icon: './textures/portals_blue_a.png' },
+  { id: 'portals', roomy: true, name: 'Portals', border: '#3399ff', kind: 'global', symbol: '∞', icon: './textures/portals_blue_a.png' },
   // Ticks where it was picked up, then takes all lines and curves within its circle.
-  { id: 'bomb', name: 'Bomb', border: '#3399ff', kind: 'global', symbol: '✹', icon: './textures/bomb_blue_a.png' },
+  { id: 'bomb', roomy: true, name: 'Bomb', border: '#3399ff', kind: 'global', symbol: '✹', icon: './textures/bomb_blue_a.png' },
   // Marks the leader: a crash gives everyone else a point.
   { id: 'bounty', name: 'Bounty', border: '#3399ff', kind: 'global', symbol: '◎', icon: './textures/bounty_blue_a.png' },
   { id: 'random', name: 'Random', border: '#e5c100', kind: 'self', symbol: '?', icon: './textures/random_a.png' }
@@ -55,7 +55,7 @@ export class PowerUpSystem {
     this.nextSpawn = this.game.now + 5000 + Math.random() * 5000;
   }
   enabledTypes() {
-    return POWER_TYPES.filter(type => this.game.enabledPowerups[type.id] !== false);
+    return POWER_TYPES.filter(type => this.game.enabledPowerups[type.id] !== false && !(type.roomy && this.game.special.cramped));
   }
   spawn(count = 1) {
     const types = this.enabledTypes();

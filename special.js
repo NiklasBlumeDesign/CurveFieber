@@ -19,7 +19,7 @@ export const SPECIAL_ROUNDS = [
     id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160, trouble: .5,
     fits: game => game.players.filter(player => !player.bot && !player.remote).length < 2
   },
-  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => Math.max(0, Math.min(330, (t - 4) * 9)) },
+  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => Math.min(450, t * 6) },
   { id: 'carousel', name: 'CAROUSEL', label: 'Carousel', hint: 'Round and round we go!', icon: './textures/round_carousel_a.png', turn: t => t < 4 ? 2.75 * t * t : 22 * (t - 2), trouble: .3 },
   { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) }
 ];
@@ -133,12 +133,19 @@ export class SpecialRounds {
     }
   }
 
+  // Too small for power-ups that need room: a bomb would hit everyone.
+  get cramped() { return this.inset > 280; }
+
   moveWalls(inset) {
     const { game } = this;
     if (inset === this.inset) return;
     this.inset = inset;
     game.wallInner = game.border + 3 + inset;
     if (!inset || game.mode === 'client') return;
+    if (this.cramped) {
+      game.portals = null;
+      game.powerups.items = game.powerups.items.filter(item => !item.type.roomy);
+    }
     // The walls push along what lies in their way.
     const push = (thing, room) => {
       const lo = game.wallInner + room;
