@@ -236,6 +236,28 @@ export class CollisionWorld {
     return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
   }
 
+  // Closest point on the trail of one owner within `radius`, or null.
+  nearestOf(ownerId, x, y, radius) {
+    const reach = Math.ceil(radius / this.cellSize);
+    const cx = Math.floor(x / this.cellSize);
+    const cy = Math.floor(y / this.cellSize);
+    let best = null;
+    for (let oy = -reach; oy <= reach; oy++) {
+      for (let ox = -reach; ox <= reach; ox++) {
+        const bucket = this.grid.get(this.key(cx + ox, cy + oy));
+        if (!bucket) continue;
+        for (const s of bucket) {
+          if (s.owner !== ownerId) continue;
+          const px = (s.ax + s.bx) / 2; // segments are short: their middle is close enough
+          const py = (s.ay + s.by) / 2;
+          const distance = Math.hypot(px - x, py - y);
+          if (distance < radius && (!best || distance < best.distance)) best = { x: px, y: py, distance };
+        }
+      }
+    }
+    return best;
+  }
+
   // Non-destructive collector: every stored segment whose line passes within
   // `radius` of (x, y). Used to repaint displaced trail pixels around magnets.
   segmentsWithin(x, y, radius) {

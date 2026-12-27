@@ -13,6 +13,8 @@ const TIME_TRAVEL = 2000;     // ms
 const REWIND_TIME = 1000;     // ms, how long the way back takes
 const PORTAL_TIME = 12000;    // ms
 export const PORTAL_RADIUS = 26;
+const LURE_RANGE = 85;        // px around a magnetic line
+const GLOW_SIZE = 96;         // px of the small canvas that the glow is painted on
 const BOMB_FUSE = 3000;       // ms
 const BOMB_RADIUS = 130;
 
@@ -420,6 +422,7 @@ class Game {
     // Force fields repel other players' headings with linear falloff. The max
     // push rate stays just under turnRate so a player steering fully into the
     // field can still penetrate it, but is steadily turned outward.
+    for (const player of this.players) player.drift = 0;
     for (const holder of this.players) {
       if (!holder.alive || !holder.has('magnet')) continue;
       const R = this.magnetRadius(holder);
@@ -436,9 +439,12 @@ class Game {
         while (delta < -Math.PI) delta += Math.PI * 2;
         // Rotate toward the away direction, capped so steering can still win.
         const maxTurn = p.turnRate() * falloff * 1.9 * dt; // doubled strength
-        p.angle += Math.max(-maxTurn, Math.min(maxTurn, delta));
+        const turned = Math.max(-maxTurn, Math.min(maxTurn, delta));
+        p.angle += turned;
+        p.drift += turned / dt;
       }
     }
+    this.pullToMagneticLines(dt);
 
     // Eraser: everything inside the white circle around an active eraser's head
     // is removed from collision immediately (the picture follows once per frame in
@@ -493,6 +499,101 @@ class Game {
     target.wanted = true;
     this.flash(target.x, target.y, '#ffe800', 90);
     this.ui.updateScores(this.players);
+  }
+
+  // A magnetic line turns the others towards it, the more the closer they are.
+  // It always turns less than steering does, so steering against it helps.
+  pullToMagneticLines(dt) {
+    for (const holder of this.players) {
+      if (!holder.alive || !holder.has('attract')) continue;
+      for (const p of this.players) {
+        // Without steering or with fixed corners there would be no way to resist.
+        if (p === holder || !p.alive || p.rewind || p.has('ghost') || p.has('nosteer') || p.cornerAngle()) continue;
+        // Searching the line is the costly part: 25 times a second is enough.
+        if (!p.lure || p.lure.holder !== holder || this.simNow >= p.lure.until) {
+          p.lure = { holder, until: this.simNow + 40, point: this.world.nearestOf(holder.id, p.x, p.y, LURE_RANGE) };
+        }
+        const { point } = p.lure;
+        if (!point) continue;
+        const distance = Math.hypot(point.x - p.x, point.y - p.y);
+        const towards = Math.atan2(point.y - p.y, point.x - p.x) - p.angle;
+        const delta = Math.atan2(Math.sin(towards), Math.cos(towards));
+        const facing = Math.min(1, 1 + Math.cos(delta)); // whoever drives away gets away
+        const maxTurn = p.turnRate() * .85 * Math.max(0, 1 - distance / LURE_RANGE) ** 1.2 * facing * dt;
+        const turned = Math.max(-maxTurn, Math.min(maxTurn, delta));
+        p.angle += turned;
+        p.drift += turned / dt;
+      }
+    }
+  }
+
+  // The glow around magnetic lines. Worked out small a few times a second and enlarged
+  // once: that makes it soft, and costs little however long the line is.
+  drawMagneticLines(ctx) {
+    const holders = this.players.filter(p => p.alive && p.has('attract'));
+    if (!holders.length) return;
+    if (!this.glowCanvas) {
+      this.glowCanvas = document.createElement('canvas');
+      this.glowCanvas.width = this.glowCanvas.height = GLOW_SIZE;
+      this.glowLayer = document.createElement('canvas');
+      this.glowLayer.width = this.pixelWidth;
+      this.glowLayer.height = this.pixelHeight;
+      this.glowAt = -Infinity;
+    }
+    if (this.now - this.glowAt > 200 || this.now < this.glowAt) {
+      this.glowAt = this.now;
+      const glow = this.glowCanvas.getContext('2d');
+      const image = this.glowImage ??= glow.createImageData(GLOW_SIZE, GLOW_SIZE);
+      const data = image.data;
+      data.fill(0);
+      const cell = this.width / GLOW_SIZE;
+      const reach = Math.ceil(LURE_RANGE / cell);
+      for (const holder of holders) {
+        // Points along the line, at most one per 16 x 16 px.
+        const points = new Map();
+        const add = ({ ax, ay, bx, by }) => {
+          const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / 8));
+          for (let i = 0; i < steps; i++) {
+            const x = ax + (bx - ax) * i / steps;
+            const y = ay + (by - ay) * i / steps;
+            points.set((y >> 4) * 1024 + (x >> 4), [x, y]);
+          }
+        };
+        if (this.mode === 'client') this.net.trailOf(holder).forEach(add);
+        else for (const bucket of this.world.grid.values()) for (const segment of bucket) if (segment.owner === holder.id) add(segment);
+        points.set('head', [holder.x, holder.y]);
+        const hex = parseInt(holder.color.slice(1), 16);
+        // Every cell takes the light of the nearest point.
+        for (const [x, y] of points.values()) {
+          const px = x / cell - .5;
+          const py = y / cell - .5;
+          const x0 = Math.max(0, Math.round(px) - reach), x1 = Math.min(GLOW_SIZE - 1, Math.round(px) + reach);
+          const y0 = Math.max(0, Math.round(py) - reach), y1 = Math.min(GLOW_SIZE - 1, Math.round(py) + reach);
+          for (let cy = y0; cy <= y1; cy++) {
+            for (let cx = x0; cx <= x1; cx++) {
+              const near = 1 - ((cx - px) ** 2 + (cy - py) ** 2) / (reach * reach);
+              if (near <= 0) continue;
+              const light = 170 * near * near * near;
+              const i = (cy * GLOW_SIZE + cx) * 4;
+              if (light <= data[i + 3]) continue;
+              data[i] = hex >> 16;
+              data[i + 1] = hex >> 8 & 255;
+              data[i + 2] = hex & 255;
+              data[i + 3] = light;
+            }
+          }
+        }
+      }
+      glow.putImageData(image, 0, 0);
+      const layer = this.glowLayer.getContext('2d');
+      layer.globalCompositeOperation = 'copy';
+      layer.drawImage(this.glowCanvas, 0, 0, this.pixelWidth, this.pixelHeight);
+    }
+    ctx.save();
+    ctx.globalAlpha = .8 + .2 * Math.sin(this.now / 1000 * Math.PI * 3);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.glowLayer, 0, 0);
+    ctx.restore();
   }
 
   // Sends the curve back along its own line to where it was two seconds ago.
@@ -1151,6 +1252,7 @@ class Game {
     // Power-ups are drawn before the trail layer is composited on top (which is
     // transparent between curves), so trails always pass over them.
     this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+    this.drawMagneticLines(this.ctx);
     this.powerups.draw(this.ctx);
     this.drawPortals(this.ctx);
 

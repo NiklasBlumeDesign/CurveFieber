@@ -17,7 +17,7 @@ const SQRT2 = Math.SQRT2;
 // How much each power-up is worth collecting.
 const ITEM_VALUE = {
   'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'diagonal-self': .4, 'eraser-self': 1.2,
-  'magnet-self': 1.2, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
+  'magnet-self': 1.2, 'attract-self': 1, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
   'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, bounty: .4, random: .6
 };
 
@@ -155,6 +155,8 @@ export class BotBrain {
       throughWalls: Math.max(left('ghost'), left('wallpass'), (game.wallPassUntil - now) / 1000) - .15
     };
     self.throughTrails = Math.max(self.throughTrails, left('ghost') - .05);
+    // While someone's line is magnetic, keep well away from lines.
+    self.lured = game.players.some(p => p !== player && p.alive && p.has('attract'));
     self.bombs = game.bombs.map(bomb => ({ x: bomb.x, y: bomb.y, t: (bomb.at - now) / 1000 }));
     const enemies = game.players.filter(p => p !== player && p.alive).map(p => this.predictEnemy(p));
     const items = this.wantedItems(player, traits.powerups ?? .5);
@@ -327,6 +329,7 @@ export class BotBrain {
       child.path.push({ x, y, t });
       child.clear += Math.min(gap, 40);
       if (gap < 7) child.tight += (7 - gap) / (1 + t);
+      if (self.lured && gap < 55) child.tight += (55 - gap) / 55 / (1 + t);
       child.steps++;
       for (const item of items) {
         if (child.taken?.includes(item)) continue;

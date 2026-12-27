@@ -123,7 +123,7 @@ export class UI {
     const PRESETS = {
       all: POWER_TYPES.map(t => t.id),
       none: [],
-      'only-new': ['no-steer-enemies', 'eraser-self', 'magnet-self', 'time-travel', 'portals', 'diagonal-self', 'diagonal-enemies', 'bomb', 'bounty'],
+      'only-new': ['no-steer-enemies', 'eraser-self', 'magnet-self', 'time-travel', 'portals', 'diagonal-self', 'diagonal-enemies', 'bomb', 'bounty', 'attract-self'],
     };
     document.querySelectorAll('#power-presets .preset-button').forEach(btn => {
       btn.addEventListener('click', () => {

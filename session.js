@@ -6,7 +6,7 @@ import { TrailSender, TrailReceiver } from './trail-sync.js';
 // what the host reports. To make up for the way there and back, guests move
 // their own curve ahead with their latest steering; the host's word is final.
 
-const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal', 'rewind'];
+const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal', 'rewind', 'attract'];
 const COUNTDOWN = 3000;
 const MAX_PREDICTION = 500;
 const MAX_COASTING = 250;     // how long other curves drive on without news
@@ -289,7 +289,7 @@ export class HostSession {
     const until = guest?.time != null ? Math.round(guest.time) : 0;
     // Trail gaps: time until the next one starts, or minus the distance left in this one.
     const gap = player.gapRemaining > 0 ? -Math.ceil(player.gapRemaining * 10) : Math.round((player.gapTimer ?? 9) * 1000);
-    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap];
+    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap, Math.round(player.drift * 1000)];
   }
 
   close() {
@@ -536,7 +536,7 @@ export class ClientSession {
   // the path travelled since that report. `draws` marks the points that a line
   // leads to: gaps start and end here exactly when they do for the host.
   predict(player, state, index, now, receivedAt) {
-    const [x, y, angle, flags, bits, until, gap] = state.ps[index].map(number);
+    const [x, y, angle, flags, bits, until, gap, drift] = state.ps[index].map(number);
     player.x = x / 10;
     player.y = y / 10;
     player.angle = angle / 1000;
@@ -570,6 +570,7 @@ export class ClientSession {
       } else {
         player.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * STEP / 1000;
       }
+      if (drift) player.angle += drift / 1000 * STEP / 1000;
       const distance = player.speed() * STEP / 1000;
       let nx = player.x + Math.cos(player.angle) * distance;
       let ny = player.y + Math.sin(player.angle) * distance;
@@ -602,6 +603,11 @@ export class ClientSession {
       path.push({ x: nx, y: ny, draws });
     }
     return path;
+  }
+
+  trailOf(player) {
+    const color = this.game.players.indexOf(player);
+    return [...this.trails.pieces.values()].filter(piece => piece.color === color);
   }
 
   paint(piece) {

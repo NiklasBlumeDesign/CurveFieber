@@ -11,6 +11,8 @@ export const POWER_TYPES = [
   { id: 'eraser-self', name: 'Eraser', border: '#00e640', kind: 'self', symbol: '○', icon: './textures/eraser_green_a.png' },
   // Force field with linear falloff that repels other players' headings.
   { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', symbol: '◎', icon: './textures/magnet_green_a.png' },
+  // The collector's whole line glows and pulls the others in.
+  { id: 'attract-self', name: 'Magnetic Line', border: '#00e640', kind: 'self', symbol: '⊃', icon: './textures/magnetic_line_green_a.png' },
   { id: 'wall-self', name: 'Wall Pass (Self)', border: '#00e640', kind: 'self', symbol: '↔', icon: './textures/through_wall_green_a.png' },
   // Back to where the curve was two seconds ago; the line drawn since then vanishes.
   { id: 'time-travel', name: 'Time Travel', border: '#00e640', kind: 'self', symbol: '«', icon: './textures/time_travel_green_a.png' },
@@ -131,6 +133,7 @@ export class PowerUpSystem {
     if (type.id === 'ghost') this.setTimed(collector, 'ghost', 5);
     if (type.id === 'wall-self') this.setTimed(collector, 'wallpass', 5);
     if (type.id === 'eraser-self') this.setTimed(collector, 'eraser', 5);
+    if (type.id === 'attract-self') this.setTimed(collector, 'attract', 6);
     if (type.id === 'magnet-self') this.setTimed(collector, 'magnet', 3.5);
     if (type.id === 'sharp-self') this.setCorners(collector, 'sharp');
     if (type.id === 'diagonal-self') this.setCorners(collector, 'diagonal');
