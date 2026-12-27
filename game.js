@@ -6,7 +6,6 @@ import { Music } from './music.js';
 import { UI } from './ui.js';
 import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
-import { ClientSession } from './session.js';
 import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
 import { areFoes, assignTeams, sidesOf, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
@@ -47,7 +46,8 @@ class Game {
     this.wallInner = this.border + 3;
     this.world = new CollisionWorld(24);
     this.audio = new AudioManager();
-    this.music = new Music(this.audio);
+    this.music = new Music(this.audio, () => (this.net ? this.net.songStart() : this.songStart));
+    this.songStart = 0;       // when the music began, for play on one device
     this.bots = new BotBrain(this);
     this.powerups = new PowerUpSystem(this);
     this.ui = new UI((configs, enabled) => this.startMatch(configs, enabled));
@@ -134,13 +134,12 @@ class Game {
     else this.endMatchToLobby();
   }
 
-  // Music plays during matches. Guests start without it: several phones in one room
-  // would play it out of step.
+  // Music plays during matches, and in the lobby while someone adjusts its timing.
   updateMusic() {
-    const guest = this.net instanceof ClientSession;
-    const on = this.ui.musicChoice ? this.ui.musicChoice === 'on' : !guest;
+    const on = this.ui.musicChoice !== 'off';
     this.ui.showOption(document.querySelector('#music-toggle'), on);
-    this.music.play(on && this.ui.screen === 'game-screen' && !document.hidden);
+    const wanted = this.ui.screen === 'game-screen' ? on : this.ui.screen === 'online-lobby' && this.ui.musicTest;
+    this.music.play(wanted && !document.hidden);
   }
 
   // Phones vibrate when anyone crashes. iPhones do not offer this to web pages.
@@ -185,6 +184,7 @@ class Game {
     }
     this.touch.layout(this.players.filter(p => !p.bot && !p.remote).map(p => ({ id: p.id, color: p.color })));
     this.targetScore = (this.players.length - 1) * 10;
+    this.songStart = performance.now() + 200;
     this.ui.showGame();
     this.mode = 'playing';
     this.special.reset();

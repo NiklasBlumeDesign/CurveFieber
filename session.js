@@ -15,6 +15,7 @@ const STEP = 1000 / 120;
 export const MAX_PLAYERS = 6;
 
 const number = value => (Number.isFinite(value) ? value : 0);
+const tenths = ms => Math.round(ms * 10) / 10;
 export const cleanName = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 12) || 'Player';
 
 export class HostSession {
@@ -33,6 +34,7 @@ export class HostSession {
     this.count = 0;             // numbers the messages: guests skip overtaken ones
     this.lastPublish = 0;
     this.lastResync = 0;
+    this.songBegan = performance.now();
     transport.onData = (id, data) => this.receive(id, data);
     transport.onLeave = id => this.guestLeft(id);
     this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
@@ -137,6 +139,8 @@ export class HostSession {
     return guest.time;
   }
 
+  songStart() { return this.songBegan; }
+
   // Returns what is in the way, if anything.
   start() {
     this.guests = this.guests.filter(guest => guest.online);
@@ -145,6 +149,7 @@ export class HostSession {
     }));
     if (this.game.ui.teams && configs.length !== TEAM_PLAYERS) return TEAM_ERROR;
     if (configs.length < 2) return 'You need a second player. Wait for a friend or add a bot.';
+    this.songBegan = performance.now() + 400; // enough for everyone to hear about it
     this.game.startMatch(configs, this.game.ui.enabledPowerups);
     return '';
   }
@@ -239,8 +244,10 @@ export class HostSession {
       // Per player: the guest's last clock value, how long it waited here, and its ping.
       pi: players.map(p => {
         const guest = p.cid && this.guests.find(g => g.cid === p.cid);
-        return guest ? [guest.clock, Math.round(performance.now() - guest.clockAt), guest.ping] : 0;
-      })
+        return guest ? [guest.clock, tenths(performance.now() - guest.clockAt), guest.ping] : 0;
+      }),
+      no: tenths(performance.now()), // for comparing clocks
+      mu: Math.round(this.songBegan)
     };
     if (!lobby) this.addMatchState(message);
     this.transport.publish(message);
@@ -329,13 +336,15 @@ export class ClientSession {
     this.live = [];
     this.ping = 0;              // ms to the host and back
     this.pings = [];
+    this.clocks = [];           // recent comparisons with the host's clock
+    this.songBegan = null;      // on the host's clock
     transport.onData = (id, data) => this.receive(data);
     this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
     this.publish();
   }
 
   publish() {
-    const message = { c: this.me.cid, n: this.me.name, t: Math.round(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack], p: this.ping };
+    const message = { c: this.me.cid, n: this.me.name, t: tenths(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack], p: this.ping };
     if (this.missing) message.r = this.epoch;
     this.lastPublish = performance.now();
     this.transport.publish(message);
@@ -376,10 +385,24 @@ export class ClientSession {
     const echo = data.pi?.[this.rosterRows.findIndex(row => row.cid === this.me.cid)];
     if (!Array.isArray(echo) || !(echo[0] > 0) || echo[0] === this.lastEcho) return;
     this.lastEcho = echo[0];
-    this.pings.push(Math.max(1, performance.now() - echo[0] - number(echo[1])));
+    const now = performance.now();
+    const trip = now - echo[0] - number(echo[1]);
+    // The host wrote this half a trip ago.
+    this.clocks.push({ at: now, trip, ahead: number(data.no) + trip / 2 - now });
+    this.clocks = this.clocks.filter(clock => now - clock.at < 15000);
+    this.songBegan = number(data.mu);
+    this.pings.push(Math.max(1, trip));
     if (this.pings.length > 9) this.pings.shift();
     // The middle value: one late message should not make the display jump.
     this.ping = Math.round([...this.pings].sort((a, b) => a - b)[this.pings.length >> 1]);
+  }
+
+  // When the music began, on this phone's clock. The fastest messages are the ones
+  // that were not held up anywhere, so they show best how the clocks differ.
+  songStart() {
+    if (this.clocks.length < 3) return null;
+    const best = [...this.clocks].sort((a, b) => a.trip - b.trip).slice(0, 3);
+    return this.songBegan - best.reduce((sum, clock) => sum + clock.ahead, 0) / best.length;
   }
 
   enterMatch() {

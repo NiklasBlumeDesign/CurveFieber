@@ -82,6 +82,17 @@ export class Online {
     });
     $('#bots-minus').addEventListener('click', () => { game.net.bots--; this.showRoster(); });
     $('#bots-plus').addEventListener('click', () => { game.net.bots++; this.showRoster(); });
+    const showAhead = () => { $('#music-ahead').textContent = `${game.music.ahead > 0 ? '+' : ''}${game.music.ahead} ms`; };
+    for (const [id, step] of [['#music-later', -10], ['#music-earlier', 10]]) {
+      $(id).addEventListener('click', () => { game.music.setAhead(game.music.ahead + step); showAhead(); });
+    }
+    $('#music-test').addEventListener('click', () => {
+      game.audio.ensure();
+      game.ui.musicTest = !game.ui.musicTest;
+      $('#music-test').classList.toggle('chosen', game.ui.musicTest);
+      game.updateMusic();
+    });
+    showAhead();
     $('#share-room').addEventListener('click', () => this.share());
     setInterval(() => this.showPing(), 1000);
     document.addEventListener('visibilitychange', () => this.keepAwake());
@@ -135,6 +146,7 @@ export class Online {
     this.showRoster();
     this.showInvite();
     this.keepAwake();
+    if (this.game.ui.musicChoice !== 'off') this.game.music.load().catch(() => {}); // ready when the match starts
   }
 
   leave() {
