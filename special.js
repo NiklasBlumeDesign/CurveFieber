@@ -5,7 +5,8 @@ import { isTouchDevice } from './touch.js';
 // long it has been running, so whatever it does must follow from that time alone, or
 // happen in the host's game (ask `game.special.running('its id')`).
 // All of these are optional, and t is the number of seconds into the round:
-//   shake(t): { x, y } in shares of the arena, angle in degrees and strength 0..1
+//   shake(t, seed): { x, y } in shares of the arena, angle in degrees and strength,
+//             1 being a strong one; the seed is a random number for the round
 //   turn(t):  how far the arena is turned, in degrees
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
@@ -24,20 +25,54 @@ export const SPECIAL_ROUNDS = [
   { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) }
 ];
 
-// Tremors with quiet moments in between. They get stronger and longer.
-function earthquake(t) {
-  const n = Math.floor((t - 2) / 6.5);
-  if (n < 0) return null;
-  const jitter = Math.abs(Math.sin(n * 12.9898) * 43758.5453) % 1;
-  const length = 2.4 + Math.min(1.2, n * .25);
-  const progress = (t - 2 - n * 6.5 - jitter * 1.8) / length;
-  if (progress <= 0 || progress >= 1) return null;
-  const strength = Math.min(1, .55 + n * .15) * Math.sqrt(Math.sin(progress * Math.PI));
+// All tremors of a round, thrown anew every time. The same seed gives the same
+// tremors, so everyone in the room feels the same ones.
+let quakes = { seed: null, list: [] };
+function tremors(seed) {
+  if (quakes.seed === seed) return quakes.list;
+  let state = seed;
+  const random = (from = 0, to = 1) => { // mulberry32
+    state = state + 0x6D2B79F5 | 0;
+    let r = Math.imul(state ^ state >>> 15, state | 1);
+    r ^= r + Math.imul(r ^ r >>> 7, r | 61);
+    return from + ((r ^ r >>> 14) >>> 0) / 4294967296 * (to - from);
+  };
+  const list = [];
+  let start = random(1, 5);
+  while (start < 300) {
+    // Mostly light or medium, now and then a big one.
+    const kind = random();
+    const strength = kind < .4 ? random(.2, .5) : kind < .8 ? random(.5, 1) : random(1.1, 1.7);
+    const length = random(.6, 2.6) + strength * random(.3, 1.4);
+    const direction = random(0, Math.PI);
+    list.push({
+      start, length, strength,
+      pace: random(.6, 1.3),        // from slow rolling to fast rattling
+      peak: random(.1, .8),         // when it is strongest: a sudden jolt or a slow build-up
+      x: .45 + Math.abs(Math.cos(direction)) * .75, // some go sideways, some up and down
+      y: .45 + Math.abs(Math.sin(direction)) * .75,
+      turn: random(-1.3, 1.3)
+    });
+    // Aftershocks follow closely, otherwise it stays quiet for a while.
+    start += length + (random() < .3 ? random(.2, .9) : random(1.5, 7));
+  }
+  quakes = { seed, list };
+  return list;
+}
+
+function earthquake(t, seed) {
+  const list = tremors(seed);
+  const burst = list.findIndex(tremor => t > tremor.start && t < tremor.start + tremor.length);
+  if (burst < 0) return null;
+  const { start, length, strength: most, pace, peak, x, y, turn } = list[burst];
+  const progress = (t - start) / length;
+  const strength = most * Math.sqrt(Math.sin(Math.PI / 2 * (progress < peak ? progress / peak : (1 - progress) / (1 - peak))));
+  const s = t * pace;
   return {
-    strength, length, burst: n,
-    x: .026 * strength * (.6 * Math.sin(t * 41) + .4 * Math.sin(t * 67 + 1)),
-    y: .026 * strength * (.6 * Math.sin(t * 47 + 2) + .4 * Math.sin(t * 61)),
-    angle: strength * Math.sin(t * 37 + 4)
+    strength, length, burst, most,
+    x: .026 * strength * x * (.6 * Math.sin(s * 41) + .4 * Math.sin(s * 67 + 1)),
+    y: .026 * strength * y * (.6 * Math.sin(s * 47 + 2) + .4 * Math.sin(s * 61)),
+    angle: strength * turn * Math.sin(s * 37 + 4)
   };
 }
 
@@ -53,6 +88,7 @@ export class SpecialRounds {
     this.type = null;
     this.phase = 'over';      // 'soon' until the start, then 'on', then 'over'
     this.startedAt = 0;
+    this.seed = 0;            // the chance of this round, the same for everyone
     this.normalRounds = 0;    // since the last special one
     this.lastType = null;
     this.burst = null;
@@ -64,6 +100,7 @@ export class SpecialRounds {
   pick() {
     this.type = null;
     this.phase = 'soon';
+    this.seed = Math.floor(Math.random() * 1e9);
     this.burst = null;
     this.moveWalls(0);
     const choices = SPECIAL_ROUNDS.filter(type => this.game.ui.roundsEnabled && this.game.ui.enabledRounds[type.id] && (!type.fits || type.fits(this.game)));
@@ -79,16 +116,17 @@ export class SpecialRounds {
 
   running(id) { return this.phase === 'on' && this.type?.id === id; }
 
-  // For the guests: [number of the round type, ms since the start, -1 before, -2 after].
+  // For the guests: [number of the round type, ms since the start, -1 before, -2 after, seed].
   state() {
     if (!this.type) return 0;
-    return [SPECIAL_ROUNDS.indexOf(this.type), this.phase === 'on' ? Math.max(0, Math.round(this.game.now - this.startedAt)) : this.phase === 'soon' ? -1 : -2];
+    return [SPECIAL_ROUNDS.indexOf(this.type), this.phase === 'on' ? Math.max(0, Math.round(this.game.now - this.startedAt)) : this.phase === 'soon' ? -1 : -2, this.seed];
   }
 
   apply(state, at) {
     this.type = Array.isArray(state) && SPECIAL_ROUNDS[state[0]] || null;
     if (!this.type) return;
     const time = Number(state[1]);
+    this.seed = Number(state[2]) || 0;
     const phase = time >= 0 ? 'on' : time === -1 ? 'soon' : 'over';
     if (phase === 'on' && (this.phase !== 'on' || Math.abs(at - time - this.startedAt) > 250)) this.startedAt = at - time;
     if (phase === 'soon') this.burst = null;
@@ -106,8 +144,8 @@ export class SpecialRounds {
 
     const time = (game.now - this.startedAt) / 1000;
     const on = this.phase === 'on' ? this.type : null;
-    const shake = on?.shake?.(time);
-    this.trouble = shake?.strength || on?.trouble || 0;
+    const shake = on?.shake?.(time, this.seed);
+    this.trouble = Math.min(1.3, shake?.strength || 0) || on?.trouble || 0;
     const pace = on?.pace?.(time) || 1;
     for (const player of game.players) player.pace = pace;
     // Once the round is over, turned arenas and moved walls stay as they were.
@@ -128,8 +166,8 @@ export class SpecialRounds {
     }
     if (shake && shake.burst !== this.burst) {
       this.burst = shake.burst;
-      if (game.ui.soundEnabled) game.audio.rumble(shake.length);
-      if (isTouchDevice()) navigator.vibrate?.([60, 50, 60, 50, 90, 50, 90, 50, 120, 50, 120, 50, 90, 50, 60]);
+      if (game.ui.soundEnabled) game.audio.rumble(shake.length, shake.most);
+      if (isTouchDevice()) navigator.vibrate?.(Array.from({ length: Math.round(shake.length * 9) }, (_, i) => i % 2 ? 60 : 30 + 60 * shake.most));
     }
   }
 
