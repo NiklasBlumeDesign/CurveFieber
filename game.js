@@ -23,7 +23,7 @@ const BOMB_RADIUS = 130;
 class Game {
   constructor() {
     this.canvas = document.querySelector('#game-canvas');
-    this.ctx = this.canvas.getContext('2d');
+    this.ctx = this.canvas.getContext('2d', { alpha: false }); // nothing shines through, which spares the phone work
     this.width = 1024;
     this.height = 1024;
     // Phones get a canvas matched to their screen: 2048px costs frame rate there
@@ -39,10 +39,9 @@ class Game {
     this.trailCanvas.width = this.pixelWidth;
     this.trailCanvas.height = this.pixelHeight;
     this.trailCanvasDirty = true;
+    this.undrawn = [];        // new pieces of trail, painted together once per frame
     this.trailCtx = this.trailCanvas.getContext('2d');
-    this.worldTransform = { a: this.renderScale, b: 0, c: 0, d: this.renderScale, e: 0, f: 0 };
-    this.ctx.setTransform(this.worldTransform.a, this.worldTransform.b, this.worldTransform.c, this.worldTransform.d, this.worldTransform.e, this.worldTransform.f);
-    this.trailCtx.setTransform(this.worldTransform.a, this.worldTransform.b, this.worldTransform.c, this.worldTransform.d, this.worldTransform.e, this.worldTransform.f);
+    this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     this.border = 3;
     // Inner face of the gold border stroke (drawn at inset 3 with width 6).
     this.wallInner = this.border + 3;
@@ -135,7 +134,6 @@ class Game {
     else this.endMatchToLobby();
   }
 
-  // Counts every sound so online guests can hear them too.
   // Music plays during matches. Guests start without it: several phones in one room
   // would play it out of step.
   updateMusic() {
@@ -150,6 +148,7 @@ class Game {
     if (isTouchDevice()) navigator.vibrate?.(150);
   }
 
+  // Counts every sound so online guests can hear them too.
   sfx(name) {
     this.sfxCount[name]++;
     if (name === 'crash') this.buzz();
@@ -193,13 +192,7 @@ class Game {
   }
 
   resetRound() {
-    this.world.clear();
-    this.net?.trailsCleared();
-    this.trailCanvasDirty = false;
-    this.trailCtx.save();
-    this.trailCtx.setTransform(1, 0, 0, 1, 0, 0);
-    this.trailCtx.clearRect(0, 0, this.trailCanvas.width, this.trailCanvas.height);
-    this.trailCtx.restore();
+    this.eraseTrails();
     this.special.pick();
     this.powerups.reset();
     this.wallPassUntil = 0;
@@ -211,8 +204,6 @@ class Game {
       p.reset(position.x, position.y, position.angle);
       p.gapTimer = 2.5 + Math.random() * 1.5;
       p.gapRemaining = 0;
-      p.trailVisualColor = p.color;
-      p.trailIdentity = p.id;
     });
     // Simulate that each curve already drew a brief trail behind its spawn point
     // so the stub is part of the persistent trail and survives into play.
@@ -245,6 +236,7 @@ class Game {
 
   eraseTrails() {
     this.world.clear();
+    this.undrawn = [];
     this.net?.trailsCleared();
     this.trailCanvasDirty = false;
     this.trailCtx.save();
@@ -258,22 +250,10 @@ class Game {
       this.net.rebuildTrailCanvas();
       return;
     }
-    const identityColors = new Map();
-    for (const player of this.players) {
-      identityColors.set(
-        player.trailIdentity ?? player.id,
-        player.trailVisualColor || player.color
-      );
-    }
+    this.undrawn = [];
     const segments = new Set();
     for (const bucket of this.world.grid.values()) {
-      for (const segment of bucket) {
-        segments.add(segment);
-        const identity = segment.trailIdentity ?? segment.owner;
-        if (identityColors.has(identity)) {
-          segment.color = identityColors.get(identity);
-        }
-      }
+      for (const segment of bucket) segments.add(segment);
     }
 
     // Resetting the backing dimensions is the only way to guarantee that no
@@ -281,7 +261,7 @@ class Game {
     this.trailCanvas.width = this.pixelWidth;
     this.trailCanvas.height = this.pixelHeight;
     this.trailCtx = this.trailCanvas.getContext('2d');
-    this.trailCtx.setTransform(this.worldTransform.a, 0, 0, this.worldTransform.d, 0, 0);
+    this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     this.trailCtx.globalCompositeOperation = 'source-over';
     this.trailCtx.globalAlpha = 1;
     this.trailCtx.lineCap = 'round';
@@ -311,8 +291,7 @@ class Game {
       x: player.x,
       y: player.y,
       angle: player.angle,
-      trailIdentity: player.trailIdentity ?? player.id,
-      trailVisualColor: player.trailVisualColor || player.color,
+      owner: player.id,
       status: { ...player.status },
       gapTimer: player.gapTimer,
       gapRemaining: player.gapRemaining,
@@ -342,16 +321,7 @@ class Game {
     // Reassign whole existing trail groups by the source player they came from.
     // This is deliberately done at segment level, not by segment birth time or
     // switch-boundary position, so old and new halves become one trail.
-    const reassignment = new Map();
-    active.forEach((player, index) => {
-      const source = snapshots[(index + offset) % active.length];
-      const oldIdentity = source.trailIdentity;
-      reassignment.set(oldIdentity, {
-        identity: player.trailIdentity ?? player.id,
-        owner: player.id,
-        color: player.trailVisualColor || player.color
-      });
-    });
+    const newOwners = new Map(active.map((player, index) => [snapshots[(index + offset) % active.length].owner, player]));
 
     // A segment on the edge of a grid cell is in several buckets, but must change
     // hands only once.
@@ -360,12 +330,10 @@ class Game {
       for (const segment of bucket) {
         if (done.has(segment)) continue;
         done.add(segment);
-        const identity = segment.trailIdentity ?? segment.owner;
-        const target = reassignment.get(identity);
-        if (!target) continue;
-        segment.owner = target.owner;
-        segment.trailIdentity = target.identity;
-        segment.color = target.color;
+        const player = newOwners.get(segment.owner);
+        if (!player) continue;
+        segment.owner = player.id;
+        segment.color = player.color;
         this.world.touch(segment);
       }
     }
@@ -435,7 +403,7 @@ class Game {
   fixedUpdate(dt) {
     if (this.now < this.switchPauseUntil) return;
     if (this.now < this.startAt) return;
-    this.roundMessage.textContent = '';
+    if (this.roundMessage.textContent) this.roundMessage.textContent = '';
     this.powerups.update();
     this.explodeBombs();
 
@@ -503,7 +471,7 @@ class Game {
     }
 
     const alive = this.players.filter(p => p.alive);
-    if (sidesOf(this.players).filter(side => side.players.some(p => p.alive)).length <= 1) this.finishRound(alive);
+    if (alive.length <= 2 && sidesOf(this.players).filter(side => side.players.some(p => p.alive)).length <= 1) this.finishRound(alive);
   }
 
   flash(x, y, color, size = 48) {
@@ -842,17 +810,7 @@ class Game {
 
   drawTrail(player, ax, ay, bx, by) {
     const radius = player.thickness() / 2;
-    const trailColor = player.trailVisualColor || player.color;
-    this.trailCtx.save();
-    this.trailCtx.strokeStyle = trailColor;
-    this.trailCtx.lineWidth = radius * 2;
-    this.trailCtx.lineCap = 'round';
-    this.trailCtx.beginPath();
-    this.trailCtx.moveTo(ax, ay);
-    this.trailCtx.lineTo(bx, by);
-    this.trailCtx.stroke();
-    this.trailCtx.restore();
-    const segment = { owner: player.id, trailIdentity: player.trailIdentity ?? player.id, ax, ay, bx, by, radius, born: this.now, drawn: this.simNow, color: trailColor, naturalLen: Math.hypot(bx - ax, by - ay) };
+    const segment = { owner: player.id, ax, ay, bx, by, radius, born: this.now, drawn: this.simNow, color: player.color, naturalLen: Math.hypot(bx - ax, by - ay) };
     // If this line is drawn inside the drawer's OWN active force field (which is
     // right around their head), exempt it from warping so the freshly drawn trail
     // doesn't get shoved sideways. The exemption is time-limited (~1s): after that
@@ -868,6 +826,7 @@ class Game {
       }
     }
     this.world.addSegment(segment);
+    this.undrawn.push(segment);
     this.net?.trackSegment(player, segment);
   }
 
@@ -919,6 +878,8 @@ class Game {
   // so that the picture always is what the curves really collide with. Rectangles on
   // whole pixels leave no traces at their edges, unlike erasing with round shapes.
   repaintChangedRegions() {
+    if (this.undrawn.length) this.strokeSegments(this.undrawn.filter(segment => !segment.erased));
+    this.undrawn = [];
     const disks = this.world.pendingRepaints;
     if (!disks.length) return;
     this.world.pendingRepaints = [];
@@ -1319,7 +1280,6 @@ class Game {
     if (this.trailCanvasDirty) this.rebuildTrailCanvas();
     // Identity-transform section: clear + composite the pixel-perfect trail layer.
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    this.ctx.clearRect(0, 0, this.pixelWidth, this.pixelHeight);
     this.ctx.fillStyle = '#000';
     this.ctx.fillRect(0, 0, this.pixelWidth, this.pixelHeight);
 

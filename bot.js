@@ -14,7 +14,6 @@ const HOLDS = [.15, .2, .3, .4, .5, .6, .8, 1]; // seconds per steering decision
 const HORIZON = HOLDS.reduce((a, b) => a + b, 0);
 const WIDTH = 12;               // routes kept after each decision
 const FINALISTS = 6;            // routes whose territory is worked out, the costly part
-const SQRT2 = Math.SQRT2;
 
 // How much each power-up is worth collecting.
 const ITEM_VALUE = {
@@ -30,7 +29,9 @@ export class BotBrain {
     this.game = game;
     this.states = new Map();
     this.fineSize = Math.ceil(game.width / FINE);
-    this.clearance = new Float32Array(this.fineSize ** 2);
+    this.fineStride = this.fineSize + 2;
+    this.seeds = new Float32Array(this.fineStride ** 2);              // only the cells that lines run through
+    this.clearance = new Float32Array(this.fineStride ** 2).fill(999); // distance of every cell to the nearest line
     this.mapAt = -Infinity;
     this.size = Math.ceil(game.width / COARSE);
     this.stride = this.size + 2; // a closed cell all around saves checks at the borders
@@ -47,7 +48,7 @@ export class BotBrain {
     const now = this.game.simNow;
     let state = this.states.get(player.id);
     if (!state || state.round !== player.resetTick) {
-      state = { round: player.resetTick, replanIn: 0, plan: null, time: 0, pressed: 0 };
+      state = { round: player.resetTick, replanIn: 0, plan: null, time: 0 };
       this.states.set(player.id, state);
     }
     state.replanIn -= dt;
@@ -88,43 +89,55 @@ export class BotBrain {
   refreshMap(now) {
     if (now - this.mapAt < 45 && now >= this.mapAt) return;
     this.mapAt = now;
-    const n = this.fineSize;
-    const map = this.clearance.fill(999);
-    for (const bucket of this.game.world.grid.values()) {
-      for (const s of bucket) {
-        const cx = (s.ax + s.bx) / 2;
-        const cy = (s.ay + s.by) / 2;
-        const gx = cx / FINE | 0;
-        const gy = cy / FINE | 0;
-        if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
-        const d = Math.hypot(cx - (gx + .5) * FINE, cy - (gy + .5) * FINE) - s.radius;
-        const at = gy * n + gx;
-        if (d < map[at]) map[at] = d;
+    const { world } = this.game;
+    if (world.changed) {
+      this.seeds.fill(999);
+      for (const bucket of world.grid.values()) this.sow(bucket);
+    } else {
+      this.sow(world.added);
+    }
+    world.changed = false;
+    world.added = [];
+
+    // Spread the distances from cell to cell, once down and once up. The map has a
+    // rim of far away cells, so that nothing has to be checked at its edges.
+    const map = this.clearance;
+    map.set(this.seeds);
+    const { fineSize: n, fineStride: stride } = this;
+    const { fround } = Math;
+    const diagonal = FINE * Math.SQRT2;
+    for (let y = 1; y <= n; y++) {
+      let at = y * stride + 1;
+      let before = map[at - 1];
+      let a = map[at - stride - 1];
+      let b = map[at - stride];
+      for (const end = at + n; at < end; at++) {
+        const c = map[at - stride + 1];
+        let d = map[at];
+        if (before + FINE < d) d = before + FINE;
+        if (b + FINE < d) d = b + FINE;
+        if (a + diagonal < d) d = a + diagonal;
+        if (c + diagonal < d) d = c + diagonal;
+        map[at] = before = fround(d);
+        a = b;
+        b = c;
       }
     }
-    const diagonal = FINE * SQRT2;
-    for (let y = 0, at = 0; y < n; y++) {
-      for (let x = 0; x < n; x++, at++) {
+    for (let y = n; y >= 1; y--) {
+      let at = y * stride + n;
+      let before = map[at + 1];
+      let a = map[at + stride + 1];
+      let b = map[at + stride];
+      for (const end = at - n; at > end; at--) {
+        const c = map[at + stride - 1];
         let d = map[at];
-        if (x && map[at - 1] + FINE < d) d = map[at - 1] + FINE;
-        if (y) {
-          if (map[at - n] + FINE < d) d = map[at - n] + FINE;
-          if (x && map[at - n - 1] + diagonal < d) d = map[at - n - 1] + diagonal;
-          if (x < n - 1 && map[at - n + 1] + diagonal < d) d = map[at - n + 1] + diagonal;
-        }
-        map[at] = d;
-      }
-    }
-    for (let y = n - 1, at = n * n - 1; y >= 0; y--) {
-      for (let x = n - 1; x >= 0; x--, at--) {
-        let d = map[at];
-        if (x < n - 1 && map[at + 1] + FINE < d) d = map[at + 1] + FINE;
-        if (y < n - 1) {
-          if (map[at + n] + FINE < d) d = map[at + n] + FINE;
-          if (x < n - 1 && map[at + n + 1] + diagonal < d) d = map[at + n + 1] + diagonal;
-          if (x && map[at + n - 1] + diagonal < d) d = map[at + n - 1] + diagonal;
-        }
-        map[at] = d;
+        if (before + FINE < d) d = before + FINE;
+        if (b + FINE < d) d = b + FINE;
+        if (a + diagonal < d) d = a + diagonal;
+        if (c + diagonal < d) d = c + diagonal;
+        map[at] = before = fround(d);
+        a = b;
+        b = c;
       }
     }
     // Cells of the territory map that a head fits through.
@@ -139,10 +152,27 @@ export class BotBrain {
     }
   }
 
+  // Notes how close lines are to the middle of their own cell.
+  sow(segments) {
+    const { seeds, fineSize: n, fineStride: stride } = this;
+    for (const s of segments) {
+      const cx = (s.ax + s.bx) / 2;
+      const cy = (s.ay + s.by) / 2;
+      const gx = cx / FINE | 0;
+      const gy = cy / FINE | 0;
+      if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
+      const dx = cx - (gx + .5) * FINE;
+      const dy = cy - (gy + .5) * FINE;
+      const d = Math.sqrt(dx * dx + dy * dy) - s.radius;
+      const at = (gy + 1) * stride + gx + 1;
+      if (d < seeds[at]) seeds[at] = d;
+    }
+  }
+
   clearanceAt(x, y) {
     const gx = Math.max(0, Math.min(this.fineSize - 1, x / FINE | 0));
     const gy = Math.max(0, Math.min(this.fineSize - 1, y / FINE | 0));
-    return this.clearance[gy * this.fineSize + gx];
+    return this.clearance[(gy + 1) * this.fineStride + gx + 1];
   }
 
   plan(player, state, now) {
@@ -223,9 +253,9 @@ export class BotBrain {
       if (baseEnemy) score += own.first * (.35 + aggression * .3) - enemyRoom * (.05 + aggression * .25);
       if (own.room < 40 && self.throughTrails < route.t) score -= (40 - own.room) * 25; // dead end
       score += this.itemPull(route, items);
-      if (!best || score > best.score) best = { route, score, room: own.room };
+      if (!best || score > best.score) best = { route, score };
     }
-    const plan = this.asPlan(best.route); plan.room = best.room; return plan;
+    return this.asPlan(best.route);
   }
 
   // The best route for every way to begin, then the best of the rest.
@@ -274,12 +304,15 @@ export class BotBrain {
     };
     if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * self.corner;
     const immune = game.world.immuneMs / 1000;
+    const bendRate = self.player.baseTurn * Math.sqrt(self.player.pace) * SIM_STEP / 2;
+    // The longest way between two points of a path, or 0 when it can jump.
+    const stride = self.throughWalls > 0 || game.portals ? 0 : self.player.baseSpeed * self.player.pace * 2 * SIM_STEP + .1;
     const steps = Math.round(hold / SIM_STEP);
     for (let i = 0; i < steps; i++) {
       const t = child.t += SIM_STEP;
       const speed = this.speedAt(self, t);
       // Half of the turn before and half after moving follows the real arc closely.
-      const bend = self.sharp <= t && self.noSteer <= t ? turn * self.player.baseTurn * (self.fast > t ? 1.2 : 1) * Math.sqrt(self.player.pace) * SIM_STEP / 2 : 0;
+      const bend = self.sharp <= t && self.noSteer <= t ? turn * bendRate * (self.fast > t ? 1.2 : 1) : 0;
       child.angle += bend;
       let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
       let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
@@ -310,17 +343,10 @@ export class BotBrain {
         if (clear < 9 && game.world.collides(self.player, x, y, radius + 1, self.now + t * 1000)) child.dead = true;
         if (clear < gap) gap = Math.max(0, clear);
         // My own line from this very route.
-        const reach = (radius * 2 + 1) ** 2;
-        for (let p = 0; !child.dead && p < child.path.length && child.path[p].t < t - immune; p++) {
-          if ((child.path[p].x - x) ** 2 + (child.path[p].y - y) ** 2 < reach) child.dead = true;
-        }
+        if (this.meets(child.path, x, y, radius * 2 + 1, t - immune, stride)) child.dead = true;
         for (const enemy of enemies) {
           if (child.dead) break;
-          for (const point of enemy.path) {
-            if (point.t > t + .1) break;
-            const d = (point.x - x) ** 2 + (point.y - y) ** 2;
-            if (d < (radius + enemy.radius + 3) ** 2) { child.dead = true; break; }
-          }
+          child.dead = this.meets(enemy.path, x, y, radius + enemy.radius + 3, t + .1, enemy.speed * SIM_STEP + .1);
         }
         if (child.dead) return child;
       }
@@ -346,6 +372,19 @@ export class BotBrain {
       }
     }
     return child;
+  }
+
+  // Whether a path came closer than `reach` to (x, y) up to a moment. Its points are at
+  // most `stride` apart, so far away ones allow to skip those that cannot be close yet.
+  meets(path, x, y, reach, until, stride) {
+    for (let i = 0; i < path.length && path[i].t <= until;) {
+      const dx = path[i].x - x;
+      const dy = path[i].y - y;
+      const square = dx * dx + dy * dy;
+      if (square < reach * reach) return true;
+      i += stride ? Math.max(1, Math.floor((Math.sqrt(square) - reach) / stride)) : 1;
+    }
+    return false;
   }
 
   preference(route, state) {

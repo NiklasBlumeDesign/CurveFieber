@@ -11,6 +11,11 @@ export class CollisionWorld {
     // Disks ({x, y, R}) whose pixels must be repainted because segments in them were
     // bent or removed. game.js drains this after each render.
     this.pendingRepaints = [];
+    // For the bots' map: segments added since they last looked, and whether anything
+    // else changed, so that they have to look at all of them again.
+    this.added = [];
+    this.changed = true;
+    this.search = 0; // number of the latest search, marks the segments it has seen
     // Called with a segment whose shape, color or existence changed (online play).
     this.onChange = null;
   }
@@ -108,6 +113,7 @@ export class CollisionWorld {
   // further splits require an actual new warp stretch. Growth is therefore linear
   // in warp stress (≈ +1 segment per overlong hit) and can never explode.
   splitOverlongSegment(s) {
+    this.changed = true;
     for (const key of s._cells || []) {
       const bucket = this.grid.get(key);
       if (!bucket) continue;
@@ -134,6 +140,7 @@ export class CollisionWorld {
   // list, then re-add at its CURRENT coordinates. Called after endpoints are
   // mutated so bucket lookups always match stored (permanently warped) positions.
   rebucketSegment(segment) {
+    this.changed = true;
     for (const key of segment._cells || []) {
       const bucket = this.grid.get(key);
       if (!bucket) continue;
@@ -150,10 +157,13 @@ export class CollisionWorld {
 
   clear() {
     this.pendingRepaints = [];
+    this.changed = true;
     this.grid.clear();
   }
 
-  key(cx, cy) { return `${cx},${cy}`; }
+  // Numbers are much faster to look up than text. Force fields can push lines a
+  // little outside, so cells may be negative.
+  key(cx, cy) { return (cy + 512) * 4096 + cx + 512; }
 
   // Re-stamp every segment's birth time so each owner gets a fresh immunity
   // window (used when play begins after the "Press Space to start" freeze).
@@ -173,11 +183,17 @@ export class CollisionWorld {
     const r0 = Math.floor(minY / this.cellSize);
     const r1 = Math.floor(maxY / this.cellSize);
     if (!segment._cells) segment._cells = [];
+    this.added.push(segment);
+    if (this.added.length > 5000) { // nobody is looking
+      this.added = [];
+      this.changed = true;
+    }
     for (let cy = r0; cy <= r1; cy++) {
       for (let cx = c0; cx <= c1; cx++) {
         const key = this.key(cx, cy);
-        if (!this.grid.has(key)) this.grid.set(key, []);
-        this.grid.get(key).push(segment);
+        const bucket = this.grid.get(key);
+        if (bucket) bucket.push(segment);
+        else this.grid.set(key, [segment]);
         segment._cells.push(key);
       }
     }
@@ -205,7 +221,10 @@ export class CollisionWorld {
       }
     }
     for (const segment of touched) this.touch(segment);
-    if (touched.size) this.pendingRepaints.push({ x, y, R: radius + 20 });
+    if (touched.size) {
+      this.changed = true;
+      this.pendingRepaints.push({ x, y, R: radius + 20 });
+    }
     return touched;
   }
 
@@ -220,6 +239,7 @@ export class CollisionWorld {
         return false;
       }));
     }
+    this.changed = true;
     for (const segment of removed) {
       segment.erased = true;
       this.touch(segment);
@@ -231,9 +251,10 @@ export class CollisionWorld {
     const abx = bx - ax;
     const aby = by - ay;
     const lengthSq = abx * abx + aby * aby;
-    if (!lengthSq) return Math.hypot(px - ax, py - ay);
-    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lengthSq));
-    return Math.hypot(px - (ax + t * abx), py - (ay + t * aby));
+    const t = lengthSq ? Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lengthSq)) : 0;
+    const dx = px - (ax + t * abx);
+    const dy = py - (ay + t * aby);
+    return Math.sqrt(dx * dx + dy * dy); // several times faster than Math.hypot
   }
 
   // Closest point on the trail of one owner within `radius`, or null.
@@ -264,15 +285,15 @@ export class CollisionWorld {
     const reach = Math.ceil(radius / this.cellSize) + 1;
     const cx = Math.floor(x / this.cellSize);
     const cy = Math.floor(y / this.cellSize);
-    const seen = new Set();
+    const search = ++this.search;
     const result = [];
     for (let oy = -reach; oy <= reach; oy++) {
       for (let ox = -reach; ox <= reach; ox++) {
         const bucket = this.grid.get(this.key(cx + ox, cy + oy));
         if (!bucket) continue;
         for (const segment of bucket) {
-          if (seen.has(segment)) continue;
-          seen.add(segment);
+          if (segment.seen === search) continue;
+          segment.seen = search;
           if (this.segmentDistance(x, y, segment.ax, segment.ay, segment.bx, segment.by) <= radius + segment.radius) {
             result.push(segment);
           }
@@ -284,18 +305,19 @@ export class CollisionWorld {
 
   collides(player, x, y, radius, now = Infinity, ignore = null, immuneAll = false) {
     if (immuneAll) return false;
-    const cx = Math.floor(x / this.cellSize);
-    const cy = Math.floor(y / this.cellSize);
     // Segments are stored at their true (already warped) positions and re-bucketed
-    // whenever geometry mutates, so the plain reach-1 scan is always sufficient.
-    const checked = new Set();
-    for (let oy = -1; oy <= 1; oy++) {
-      for (let ox = -1; ox <= 1; ox++) {
-        const bucket = this.grid.get(this.key(cx + ox, cy + oy));
+    // whenever geometry mutates. The thickest line reaches 9 px from its middle.
+    const reach = radius + 9;
+    const x1 = Math.floor((x + reach) / this.cellSize);
+    const y1 = Math.floor((y + reach) / this.cellSize);
+    const search = ++this.search;
+    for (let cy = Math.floor((y - reach) / this.cellSize); cy <= y1; cy++) {
+      for (let cx = Math.floor((x - reach) / this.cellSize); cx <= x1; cx++) {
+        const bucket = this.grid.get(this.key(cx, cy));
         if (!bucket) continue;
         for (const segment of bucket) {
-          if (checked.has(segment)) continue;
-          checked.add(segment);
+          if (segment.seen === search) continue;
+          segment.seen = search;
           // Time-based immunity: freshly drawn own-trail segments can't kill their
           // owner (the head only travels ~0.8px per tick, so a spawn-point segment
           // would otherwise self-kill within a few ticks). Older own trail kills
@@ -303,14 +325,7 @@ export class CollisionWorld {
           if (segment.owner === player.id && now - segment.born < this.immuneMs) continue;
           // ignore: segments the caller wants to phase through (e.g. a magnet holder).
           if (ignore && ignore.has(segment)) continue;
-          const distance = this.segmentDistance(x, y, segment.ax, segment.ay, segment.bx, segment.by);
-          if (distance <= radius + segment.radius) {
-            // Debug field used by the bot test harness to classify death causes
-            // (self vs enemy trail). Harmless in normal play.
-            this.lastHit = { ownerId: segment.owner, t: now };
-            this.lastHitAt = { x, y };
-            return true;
-          }
+          if (this.segmentDistance(x, y, segment.ax, segment.ay, segment.bx, segment.by) <= radius + segment.radius) return true;
         }
       }
     }

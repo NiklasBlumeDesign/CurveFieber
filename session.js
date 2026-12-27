@@ -219,7 +219,8 @@ export class HostSession {
       }
     }
     const over = game.mode === 'roundover-message' || game.mode === 'matchover';
-    game.roundMessage.dataset.sub = over ? (game.mode === 'matchover' ? 'Tap for a new match' : 'Tap for next round') : '';
+    const sub = over ? (game.mode === 'matchover' ? 'Tap for a new match' : 'Tap for next round') : '';
+    if (game.roundMessage.dataset.sub !== sub) game.roundMessage.dataset.sub = sub;
     const now = performance.now(); // not the game's clock, which can run faster
     if (now - this.lastPublish >= 32) {
       this.lastPublish = now;
