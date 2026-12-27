@@ -209,12 +209,15 @@ export class SpecialRounds {
     this.fillAround(ctx, this.inset, this.inset, this.game.width - this.inset * 2);
   }
 
+  // On whole pixels, or lines would shine through where two rectangles meet.
   fillAround(ctx, x, y, size) {
-    const { width, height } = this.game;
-    ctx.fillRect(0, 0, width, y);
-    ctx.fillRect(0, y + size, width, height - y - size);
-    ctx.fillRect(0, y, x, size);
-    ctx.fillRect(x + size, y, width - x - size, size);
+    const { width, height, renderScale } = this.game;
+    const snap = value => Math.round(value * renderScale) / renderScale;
+    const [left, right, top, bottom] = [x, x + size, y, y + size].map(snap);
+    ctx.fillRect(0, 0, width, top);
+    ctx.fillRect(0, bottom, width, height - bottom);
+    ctx.fillRect(0, top, left, bottom - top);
+    ctx.fillRect(right, top, width - right, bottom - top);
   }
 
   drawDarkness(ctx) {
