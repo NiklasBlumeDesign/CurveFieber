@@ -50,8 +50,8 @@ let nextId = 1;
 const sockets = new WebSocketServer({ server, path: '/ws', maxPayload: 16 * 1024 });
 
 function send(socket, text) {
-  // A phone that cannot keep up skips messages and asks for a refresh later.
-  if (socket && socket.readyState === 1 && socket.bufferedAmount < 64 * 1024) socket.send(text);
+  // A phone that cannot keep up skips messages; the next ones contain all it needs.
+  if (socket && socket.readyState === 1 && socket.bufferedAmount < 16 * 1024) socket.send(text);
 }
 
 function refuse(socket, reason) {
@@ -92,6 +92,12 @@ function hostRoom(socket, { code, key }) {
     room.lastHost = `Dhost|${text}`;
     for (const guest of room.guests.values()) send(guest, room.lastHost);
   };
+  // Like onText, but not for the guests in `ids`: they have a direct line to the host.
+  socket.onPartial = (ids, text) => {
+    const direct = new Set(ids.split(','));
+    for (const [id, guest] of room.guests) if (!direct.has(id)) send(guest, `Dhost|${text}`);
+  };
+  socket.onSignal = (id, text) => send(room.guests.get(id), `Shost|${text}`);
   socket.onGone = () => {
     if (room.host !== socket) return;
     room.host = null;
@@ -109,6 +115,7 @@ function joinRoom(socket, { code }) {
   send(socket, `O${code}`);
   if (room.lastHost) send(socket, room.lastHost);
   socket.onText = text => send(room.host, `D${id}|${text}`);
+  socket.onSignal = (_, text) => send(room.host, `S${id}|${text}`);
   socket.onGone = () => {
     room.guests.delete(id);
     send(room.host, `X${id}`);
@@ -130,6 +137,12 @@ sockets.on('connection', socket => {
     const text = data.toString();
     if (text[0] === 'P') {
       if (socket.onText) socket.onText(text.slice(1));
+      return;
+    }
+    if (text[0] === 'Q' || text[0] === 'S') {
+      const split = text.indexOf('|');
+      const pass = text[0] === 'Q' ? socket.onPartial : socket.onSignal;
+      if (pass && split > 0) pass(text.slice(1, split), text.slice(split + 1));
       return;
     }
     if (socket.onText) return;

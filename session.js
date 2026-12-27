@@ -8,8 +8,8 @@ import { TrailSender, TrailReceiver } from './trail-sync.js';
 
 const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser'];
 const COUNTDOWN = 3000;
-const LOG_LIMIT = 2200;       // characters of unconfirmed trail data per message
 const MAX_PREDICTION = 500;
+const MAX_COASTING = 250;     // how long other curves drive on without news
 const STEP = 1000 / 120;
 export const MAX_PLAYERS = 6;
 
@@ -23,13 +23,13 @@ export class HostSession {
     this.me = me;
     this.guests = [];           // { cid, name, id, online, log, ... } in joining order
     this.bots = 0;
-    this.inputDelay = transport.reliable ? 20 : 45; // evens out uneven delivery
     this.trails = new TrailSender(game.world);
     this.clearCount = 0;
     this.epoch = 0;             // new whenever guests must restart reading the log
     this.log = [];              // { seq, text } not confirmed by everyone yet
     this.nextSeq = 0;
     this.goAt = Infinity;
+    this.count = 0;             // numbers the messages: guests skip overtaken ones
     this.lastPublish = 0;
     this.lastResync = 0;
     transport.onData = (id, data) => this.receive(id, data);
@@ -57,12 +57,12 @@ export class HostSession {
     let guest = this.guests.find(g => g.cid === data.c);
     if (!guest) {
       if (this.guests.length >= MAX_PLAYERS - 1) return;
-      guest = { cid: data.c.slice(0, 16), log: [], lastInput: -1, offset: null, ack: -1, ackAt: performance.now() };
+      guest = { cid: data.c.slice(0, 16), log: [], lastInput: -1, offset: null, late: 30, ack: -1, ackAt: performance.now() };
       this.guests.push(guest);
     }
     const now = performance.now();
     const clock = number(data.t);
-    if (clock !== guest.clock) {
+    if (guest.id !== id || clock > guest.clock) {
       guest.clock = clock; // sent back, so that the guest can measure its ping
       guest.clockAt = now;
     }
@@ -72,6 +72,7 @@ export class HostSession {
       guest.log = [];
       guest.lastInput = -1;
       guest.offset = null;
+      guest.time = null;
     }
     const changed = !guest.online || guest.name !== cleanName(data.n);
     guest.online = true;
@@ -79,6 +80,10 @@ export class HostSession {
     // Guest clock -> host clock, following the fastest deliveries.
     const offset = now - clock;
     guest.offset = guest.offset === null || offset < guest.offset ? offset : guest.offset + (offset - guest.offset) * .02;
+    // How late messages get here compared with the fastest: steering waits that long
+    // before it counts, so that it hardly ever comes too late.
+    const late = offset - guest.offset;
+    guest.late += (late - guest.late) * (late > guest.late ? .4 : .01);
     for (const entry of Array.isArray(data.i) ? data.i.slice(-8) : []) {
       if (!Array.isArray(entry) || !(entry[0] > guest.lastInput)) continue;
       guest.lastInput = entry[0];
@@ -107,13 +112,25 @@ export class HostSession {
     const guest = this.guests.find(g => g.cid === player.cid);
     let bits = 0;
     if (guest?.online && guest.offset !== null) {
-      const time = this.game.simNow - guest.offset - this.inputDelay;
+      const time = this.guestTime(guest);
       for (const entry of guest.log) {
         if (entry.time > time) break;
         bits = entry.bits;
       }
     }
     return { left: !!(bits & 1), right: !!(bits & 2) };
+  }
+
+  // The moment on the guest's clock whose steering counts now. It follows changes of
+  // the delay by running a little faster or slower: jumps would skip or repeat steering.
+  guestTime(guest) {
+    const now = this.game.simNow;
+    const target = now - guest.offset - Math.max(15, Math.min(140, guest.late + 8));
+    const gone = now - (guest.timeAt ?? now);
+    guest.timeAt = now;
+    const next = (guest.time ?? target) + gone;
+    guest.time = Math.abs(target - next) > 300 ? target : next + Math.max(-gone * .15, Math.min(gone * .15, target - next));
+    return guest.time;
   }
 
   start() {
@@ -209,6 +226,7 @@ export class HostSession {
     const players = lobby ? this.lobbyPlayers() : game.players;
     const message = {
       m: lobby ? 'lobby' : 'play',
+      k: ++this.count,
       ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0]),
       // Per player: the guest's last clock value, how long it waited here, and its ping.
       pi: players.map(p => {
@@ -217,24 +235,21 @@ export class HostSession {
       })
     };
     if (!lobby) this.addMatchState(message);
-    const sent = this.transport.publish(message);
-    if (sent && this.transport.reliable) this.log = [];
+    this.transport.publish(message);
   }
 
   addMatchState(message) {
     const { game } = this;
     const now = performance.now();
-    if (!this.transport.reliable) {
-      // Keep repeating what a guest may have missed, but do not let one sleeping
-      // phone hold up the others.
-      const waiting = this.guests.filter(g => g.online && (g.ack >= this.nextSeq - 1 || now - g.ackAt < 2500));
-      for (const guest of this.guests) if (guest.ack >= this.nextSeq - 1) guest.ackAt = now;
-      const confirmed = Math.min(this.nextSeq - 1, ...waiting.map(g => g.ack));
-      this.log = this.log.filter(entry => entry.seq > confirmed);
-    }
+    // Keep repeating what a guest may have missed, but do not let one sleeping
+    // phone hold up the others.
+    const waiting = this.guests.filter(g => g.online && (g.ack >= this.nextSeq - 1 || now - g.ackAt < 2500));
+    for (const guest of this.guests) if (guest.ack >= this.nextSeq - 1) guest.ackAt = now;
+    const confirmed = Math.min(this.nextSeq - 1, ...waiting.map(g => g.ack));
+    this.log = this.log.filter(entry => entry.seq > confirmed);
     let size = this.log.reduce((sum, entry) => sum + entry.text.length, 0);
     const colors = game.players.map(p => p.color);
-    while (size < LOG_LIMIT / 2) {
+    while (size < this.transport.logLimit) {
       const text = this.trails.take(colors);
       if (!text) break;
       this.log.push({ seq: this.nextSeq++, text });
@@ -244,6 +259,7 @@ export class HostSession {
     const text = game.roundMessage.textContent;
     Object.assign(message, {
       go: running ? 1 : 0,
+      h: Math.round(game.simNow), // the moment this describes
       ps: game.players.map(p => this.playerState(p)),
       it: game.powerups.items.map(item => [POWER_TYPES.indexOf(item.type), Math.round(item.x), Math.round(item.y)]),
       wp: game.now < game.wallPassUntil ? 1 : 0,
@@ -268,7 +284,7 @@ export class HostSession {
       (player.lastSharpRight ? 8 : 0) | (player.alive ? 32 : 0);
     const guest = player.remote ? this.guests.find(g => g.cid === player.cid) : null;
     // Guest clock time up to which its steering is contained in this position.
-    const until = guest?.offset != null ? Math.round(this.game.simNow - guest.offset - this.inputDelay) : 0;
+    const until = guest?.time != null ? Math.round(guest.time) : 0;
     // Trail gaps: time until the next one starts, or minus the distance left in this one.
     const gap = player.gapRemaining > 0 ? -Math.ceil(player.gapRemaining * 10) : Math.round((player.gapTimer ?? 9) * 1000);
     return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap];
@@ -294,6 +310,8 @@ export class ClientSession {
     this.clearCount = null;
     this.missing = false;
     this.state = null;
+    this.count = 0;             // number of the newest message
+    this.hostOffset = null;     // host clock -> my clock, for the fastest deliveries
     this.lastPublish = 0;
     this.lastHeard = performance.now();
     this.live = [];
@@ -312,7 +330,8 @@ export class ClientSession {
   }
 
   receive(data) {
-    if (!data || !Array.isArray(data.ro)) return;
+    if (!data || !Array.isArray(data.ro) || data.k <= this.count) return;
+    this.count = data.k;
     this.lastHeard = performance.now();
     this.rosterRows = data.ro.slice(0, MAX_PLAYERS).map((row, i) => ({
       ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human'
@@ -332,7 +351,12 @@ export class ClientSession {
     this.syncPlayers();
     this.applyTrails(data);
     this.state = data;
-    this.stateAt = performance.now();
+    // When this state was current. Counting from there and not from its arrival keeps
+    // curves moving evenly when messages arrive unevenly.
+    const offset = performance.now() - data.h;
+    if (this.hostOffset === null || offset < this.hostOffset || offset > this.hostOffset + 1000) this.hostOffset = offset;
+    else this.hostOffset += (offset - this.hostOffset) * .01;
+    this.stateAt = data.h + this.hostOffset;
     this.applyExtras(data);
   }
 
@@ -465,7 +489,7 @@ export class ClientSession {
         this.publish();
       }
     }
-    if (now - this.lastPublish > (this.transport.reliable ? 100 : 45)) this.publish();
+    if (now - this.lastPublish > 45) this.publish();
 
     const decay = Math.exp(-Math.min(100, now - (this.lastFrame ?? now)) / 70);
     this.lastFrame = now;
@@ -520,7 +544,7 @@ export class ClientSession {
     if (!state.go || !player.alive) return path;
     const own = player === this.own && until > 0;
     const from = own ? until : receivedAt;
-    const span = Math.max(0, Math.min(own ? MAX_PREDICTION : 150, now - from));
+    const span = Math.max(0, Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from));
     const wallPass = player.has('ghost') || player.has('wallpass') || state.wp;
     for (let elapsed = STEP; elapsed <= span; elapsed += STEP) {
       const steer = own ? this.bitsAt(from + elapsed) : bits & 3;

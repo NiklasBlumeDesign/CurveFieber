@@ -5,11 +5,12 @@
 
 const FINE = 4;                 // px per cell of the clearance map
 const COARSE = 16;              // px per cell of the territory map
-const REPLAN = .1;              // seconds
+const REPLAN = .15;             // seconds
 const SIM_STEP = .05;
 const HOLDS = [.15, .2, .3, .4, .5, .6, .8, 1]; // seconds per steering decision, nearest first
 const HORIZON = HOLDS.reduce((a, b) => a + b, 0);
-const WIDTH = 16;               // routes kept after each decision
+const WIDTH = 12;               // routes kept after each decision
+const FINALISTS = 6;            // routes whose territory is worked out, the costly part
 const SQRT2 = Math.SQRT2;
 
 // How much each power-up is worth collecting.
@@ -29,11 +30,13 @@ export class BotBrain {
     this.clearance = new Float32Array(this.fineSize ** 2);
     this.mapAt = -Infinity;
     this.size = Math.ceil(game.width / COARSE);
-    this.open = new Uint8Array(this.size ** 2);
-    this.enemyTime = new Float32Array(this.size ** 2);
-    this.ownTime = new Float32Array(this.size ** 2);
-    this.passTime = new Float32Array(this.size ** 2);
-    this.queue = new Int32Array(this.size ** 2);
+    this.stride = this.size + 2; // a closed cell all around saves checks at the borders
+    this.open = new Uint8Array(this.stride ** 2);
+    this.enemyTime = new Float32Array(this.stride ** 2);
+    this.ownTime = new Float32Array(this.stride ** 2);
+    this.passTime = new Float32Array(this.stride ** 2);
+    this.queue = new Int32Array(this.stride ** 2);
+    this.plannedAt = 0;         // frame of the latest plan
   }
 
   // Sets leftPressed / rightPressed of a bot for one physics step.
@@ -41,19 +44,21 @@ export class BotBrain {
     const now = this.game.simNow;
     let state = this.states.get(player.id);
     if (!state || state.round !== player.resetTick) {
-      state = { round: player.resetTick, replanIn: Math.random() * REPLAN, plan: null, time: 0, pressed: 0 };
+      state = { round: player.resetTick, replanIn: 0, plan: null, time: 0, pressed: 0 };
       this.states.set(player.id, state);
     }
     state.replanIn -= dt;
     state.time += dt;
-    if (!state.plan || state.replanIn <= 0) {
-      state.replanIn = REPLAN;
+    // One plan per frame at most: on a phone, several would make the picture stutter.
+    if (state.replanIn <= 0 && this.plannedAt !== this.game.now) {
+      this.plannedAt = this.game.now;
+      state.replanIn = this.game.frameTime > 21 ? REPLAN * 1.7 : REPLAN; // spare a phone that cannot keep up
       this.refreshMap(now);
       state.plan = this.plan(player, state, now);
       state.time = 0;
     }
-    let turn = this.actionAt(state.plan, state.time);
-    if (player.has('sharp')) {
+    let turn = state.plan ? this.actionAt(state.plan, state.time) : 0;
+    if (state.plan && player.has('sharp')) {
       // Every press turns by 90 degrees at once, so press once per decision.
       const decision = this.decisionAt(state.plan, state.time);
       if (decision.index === 0 && state.plan.sharpDone) turn = 0;
@@ -120,8 +125,8 @@ export class BotBrain {
     }
     // Cells of the territory map that a head fits through.
     const wall = this.game.wallInner;
-    for (let y = 0, at = 0; y < this.size; y++) {
-      for (let x = 0; x < this.size; x++, at++) {
+    for (let y = 0; y < this.size; y++) {
+      for (let x = 0, at = (y + 1) * this.stride + 1; x < this.size; x++, at++) {
         const px = (x + .5) * COARSE;
         const py = (y + .5) * COARSE;
         const edge = Math.min(px, py, this.game.width - px, this.game.height - py) - wall;
@@ -190,10 +195,13 @@ export class BotBrain {
     const baseEnemy = enemies.length ? this.spread(this.enemyTime, enemies, null) : null;
     let best = null;
     for (const route of routes) {
-      let score = this.preference(route, state) + route.item * 260;
+      route.score = this.preference(route, state) + route.item * 260;
       // Taste, only strong enough to decide between similar routes: loops or straight lines.
       const curved = route.turns.reduce((sum, turn, i) => sum + (turn ? route.holds[i] : 0), 0) / HORIZON;
-      score += curved * ((traits.creativity ?? .5) - (traits.unpredictability ?? .5)) * 25;
+      route.score += curved * ((traits.creativity ?? .5) - (traits.unpredictability ?? .5)) * 25;
+    }
+    for (const route of this.finalists(routes)) {
+      let { score } = route;
       for (const at of route.cells = this.cellsOf(route)) this.passTime[at.cell] = Math.min(this.passTime[at.cell] || Infinity, at.t);
       let enemyRoom = 0;
       if (baseEnemy) {
@@ -209,6 +217,17 @@ export class BotBrain {
       if (!best || score > best.score) best = { route, score, room: own.room };
     }
     const plan = this.asPlan(best.route); plan.room = best.room; return plan;
+  }
+
+  // The best route for every way to begin, then the best of the rest.
+  finalists(routes) {
+    routes.sort((a, b) => b.score - a.score);
+    const chosen = [-1, 0, 1].map(turn => routes.find(route => route.turns[0] === turn)).filter(Boolean);
+    for (const route of routes) {
+      if (chosen.length >= FINALISTS) break;
+      if (!chosen.includes(route)) chosen.push(route);
+    }
+    return chosen;
   }
 
   continuePlan(state, start, self, enemies, items) {
@@ -377,7 +396,7 @@ export class BotBrain {
   cellOf(x, y) {
     const cx = Math.max(0, Math.min(this.size - 1, x / COARSE | 0));
     const cy = Math.max(0, Math.min(this.size - 1, y / COARSE | 0));
-    return cy * this.size + cx;
+    return (cy + 1) * this.stride + cx + 1;
   }
 
   cellsOf(route) {
@@ -394,7 +413,8 @@ export class BotBrain {
   // are closed from that time on. Returns the reachable room and, compared with
   // `rivals`, how many cells are reached first.
   spread(times, sources, passed, mine = false, rivals = null) {
-    const { size, open, queue } = this;
+    const { stride, open, queue } = this;
+    const sides = [-1, 1, -stride, stride];
     times.fill(Infinity);
     let head = 0;
     let tail = 0;
@@ -412,10 +432,9 @@ export class BotBrain {
       const t = times[cell] + pace;
       room++;
       if (rivals && times[cell] < rivals[cell]) first++;
-      const x = cell % size;
       for (let side = 0; side < 4; side++) {
-        const next = side === 0 ? (x ? cell - 1 : -1) : side === 1 ? (x < size - 1 ? cell + 1 : -1) : side === 2 ? cell - size : cell + size;
-        if (next < 0 || next >= open.length || times[next] !== Infinity || !open[next]) continue;
+        const next = cell + sides[side];
+        if (!open[next] || times[next] !== Infinity) continue;
         if (passed && passed[next] && (mine || t > passed[next])) continue;
         times[next] = t;
         queue[tail++] = next;

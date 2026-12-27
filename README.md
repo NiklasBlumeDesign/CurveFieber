@@ -26,4 +26,4 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `online.js` | home screen and room lobby |
 | `session.js` | host and guest side of a match |
 | `trail-sync.js` | sends trails from the host to the guests |
-| `transport.js`, `server.js` | connection between the phones |
+| `transport.js`, `server.js` | connection between the phones: direct (WebRTC) where the networks allow it, otherwise over the server |

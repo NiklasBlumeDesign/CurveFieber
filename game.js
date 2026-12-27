@@ -48,6 +48,7 @@ class Game {
     this.now = performance.now();
     this.lastTime = this.now;
     this.accumulator = 0;
+    this.frameTime = 16;      // ms, average
     this.mode = 'lobby';
     this.switchPauseUntil = 0;
     this.roundMessage = document.querySelector('#round-message');
@@ -246,12 +247,22 @@ class Game {
     this.trailCtx.globalCompositeOperation = 'source-over';
     this.trailCtx.globalAlpha = 1;
     this.trailCtx.lineCap = 'round';
+    // One stroke per color and width: thousands of single ones would take a phone
+    // several frames.
+    const groups = new Map();
     for (const segment of segments) {
-      this.trailCtx.strokeStyle = segment.color || '#ffffff';
-      this.trailCtx.lineWidth = segment.radius * 2;
+      const key = `${segment.color}/${segment.radius}`;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(segment);
+    }
+    for (const group of groups.values()) {
+      this.trailCtx.strokeStyle = group[0].color || '#ffffff';
+      this.trailCtx.lineWidth = group[0].radius * 2;
       this.trailCtx.beginPath();
-      this.trailCtx.moveTo(segment.ax, segment.ay);
-      this.trailCtx.lineTo(segment.bx, segment.by);
+      for (const segment of group) {
+        this.trailCtx.moveTo(segment.ax, segment.ay);
+        this.trailCtx.lineTo(segment.bx, segment.by);
+      }
       this.trailCtx.stroke();
     }
     this.trailCanvasDirty = false;
@@ -342,6 +353,7 @@ class Game {
     this.now = timestamp;
     const elapsed = Math.min(50, timestamp - this.lastTime);
     this.lastTime = timestamp;
+    this.frameTime += (elapsed - this.frameTime) * .1;
     this.touch.tick();
     this.pollPadMenu(); // A/Start = Space-like continue, B = Escape (works between rounds too)
     if (this.mode === 'playing') {
