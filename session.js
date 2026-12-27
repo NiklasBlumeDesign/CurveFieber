@@ -62,6 +62,11 @@ export class HostSession {
     }
     const now = performance.now();
     const clock = number(data.t);
+    if (clock !== guest.clock) {
+      guest.clock = clock; // sent back, so that the guest can measure its ping
+      guest.clockAt = now;
+    }
+    guest.ping = data.p > 0 ? Math.min(9999, Math.round(data.p)) : 0;
     if (guest.id !== id) { // new or returned after a reload
       guest.id = id;
       guest.log = [];
@@ -204,7 +209,12 @@ export class HostSession {
     const players = lobby ? this.lobbyPlayers() : game.players;
     const message = {
       m: lobby ? 'lobby' : 'play',
-      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0])
+      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0]),
+      // Per player: the guest's last clock value, how long it waited here, and its ping.
+      pi: players.map(p => {
+        const guest = p.cid && this.guests.find(g => g.cid === p.cid);
+        return guest ? [guest.clock, Math.round(performance.now() - guest.clockAt), guest.ping] : 0;
+      })
     };
     if (!lobby) this.addMatchState(message);
     const sent = this.transport.publish(message);
@@ -283,13 +293,15 @@ export class ClientSession {
     this.lastPublish = 0;
     this.lastHeard = performance.now();
     this.live = [];
+    this.ping = 0;              // ms to the host and back
+    this.pings = [];
     transport.onData = (id, data) => this.receive(data);
     this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
     this.publish();
   }
 
   publish() {
-    const message = { c: this.me.cid, n: this.me.name, t: Math.round(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack] };
+    const message = { c: this.me.cid, n: this.me.name, t: Math.round(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack], p: this.ping };
     if (this.missing) message.r = this.epoch;
     this.lastPublish = performance.now();
     this.transport.publish(message);
@@ -298,9 +310,10 @@ export class ClientSession {
   receive(data) {
     if (!data || !Array.isArray(data.ro)) return;
     this.lastHeard = performance.now();
-    this.rosterRows = data.ro.slice(0, MAX_PLAYERS).map(row => ({
-      name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human'
+    this.rosterRows = data.ro.slice(0, MAX_PLAYERS).map((row, i) => ({
+      ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human'
     }));
+    this.measurePing(data);
     if (data.m !== 'play') {
       if (this.game.mode === 'client') {
         this.game.mode = 'lobby';
@@ -319,6 +332,16 @@ export class ClientSession {
     this.applyExtras(data);
   }
 
+  measurePing(data) {
+    const echo = data.pi?.[this.rosterRows.findIndex(row => row.cid === this.me.cid)];
+    if (!Array.isArray(echo) || !(echo[0] > 0) || echo[0] === this.lastEcho) return;
+    this.lastEcho = echo[0];
+    this.pings.push(Math.max(1, performance.now() - echo[0] - number(echo[1])));
+    if (this.pings.length > 9) this.pings.shift();
+    // The middle value: one late message should not make the display jump.
+    this.ping = Math.round([...this.pings].sort((a, b) => a - b)[this.pings.length >> 1]);
+  }
+
   enterMatch() {
     const { game } = this;
     game.mode = 'client';
@@ -329,7 +352,7 @@ export class ClientSession {
   }
 
   syncPlayers() {
-    const key = JSON.stringify(this.rosterRows);
+    const key = JSON.stringify(this.rosterRows.map(({ ping, ...row }) => row));
     if (key === this.rosterKey) return;
     this.rosterKey = key;
     const { game } = this;

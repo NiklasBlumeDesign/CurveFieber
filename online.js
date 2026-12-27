@@ -25,6 +25,11 @@ function stored(storage, key, create) {
   }
 }
 
+function setPing(element, ms) {
+  element.textContent = ms ? `${ms} ms` : '';
+  element.className = `ping ${ms < 90 ? 'ping-good' : ms < 180 ? 'ping-fair' : 'ping-poor'}`;
+}
+
 // Home screen and room lobby.
 export class Online {
   constructor(game) {
@@ -75,6 +80,7 @@ export class Online {
     $('#bots-minus').addEventListener('click', () => { game.net.bots--; this.showRoster(); });
     $('#bots-plus').addEventListener('click', () => { game.net.bots++; this.showRoster(); });
     $('#share-room').addEventListener('click', () => this.share());
+    setInterval(() => this.showPing(), 1000);
     document.addEventListener('visibilitychange', () => this.keepAwake());
   }
 
@@ -137,6 +143,7 @@ export class Online {
     this.wakeLock?.release().catch(() => {});
     this.wakeLock = null;
     this.game.ui.show('home');
+    this.showPing();
   }
 
   async showInvite() {
@@ -175,6 +182,13 @@ export class Online {
     }
   }
 
+  // The host runs the match itself and has no ping; it sees everyone's in the lobby.
+  showPing() {
+    const session = this.game.net;
+    setPing($('#ping'), session && !this.host ? session.ping : 0);
+    if (session && this.host && this.game.mode === 'lobby') this.showRoster();
+  }
+
   showRoster() {
     const session = this.game.net;
     if (!session) return;
@@ -192,7 +206,9 @@ export class Online {
       const note = document.createElement('span');
       note.className = 'online-note';
       note.textContent = player.kind === 'bot' ? 'Bot' : player.cid === this.cid ? (i ? 'You' : 'You, host') : i ? '' : 'Host';
-      row.append(dot, name, note);
+      const ping = document.createElement('span');
+      setPing(ping, player.kind === 'bot' ? 0 : player.ping);
+      row.append(dot, name, note, ping);
       list.appendChild(row);
     });
     if (this.host) {

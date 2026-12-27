@@ -276,19 +276,27 @@ input { user-select: text; -webkit-user-select: text; }
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) calc(26px + env(safe-area-inset-bottom)) env(safe-area-inset-left); /* room for ping and version */
   background: radial-gradient(circle at 50% 20%, #303030 0, #1a1a1a 55%);
 }
-#home { position: relative; }
-.version {
-  position: absolute;
+/* Ping and version, bottom right on every screen. Taps go through to the game. */
+.status {
+  position: fixed;
+  z-index: 5;
   right: calc(10px + env(safe-area-inset-right));
   bottom: calc(8px + env(safe-area-inset-bottom));
-  color: #999;
+  color: #aaa;
   font-size: 13px;
+  line-height: 1;
+  pointer-events: none;
+  text-shadow: 1px 1px 2px #000;
 }
+#ping, .ping { font-variant-numeric: tabular-nums; }
+.ping-good { color: #5fd38a; }
+.ping-fair { color: #f0c94a; }
+.ping-poor { color: #ff7b7b; }
 #home .lobby-panel, #online-lobby .lobby-panel { width: min(460px, 92vw); }
-#online-lobby .lobby-panel { max-height: 94vh; max-height: 94dvh; }
+#online-lobby .lobby-panel { max-height: calc(100vh - 38px); max-height: calc(100dvh - 38px); }
 .field { display: block; color: #ccc; font-size: 15px; }
 .field input, #room-code {
   display: block;
@@ -451,5 +459,5 @@ input { user-select: text; -webkit-user-select: text; }
 }
 @media (max-height: 480px) {
   .menu-screen .logo { display: none; }
-  .lobby-panel { max-height: 94vh; }
+  .lobby-panel { max-height: calc(100vh - 38px); max-height: calc(100dvh - 38px); }
 }
