@@ -1,5 +1,6 @@
 import qrcode from './vendor/qrcode.js';
 import { createTransport, randomText } from './transport.js';
+import { VERSION } from './version.js';
 import { isTouchDevice } from './touch.js';
 import { HostSession, ClientSession, MAX_PLAYERS, cleanName } from './session.js';
 
@@ -31,6 +32,7 @@ export class Online {
     this.cid = stored('sessionStorage', 'curve-fieber-id', () => randomText(10));
     this.inArtifact = !!window.claude?.use;
 
+    $('#version').textContent = `v${VERSION}`;
     const name = $('#player-name');
     try { name.value = localStorage.getItem('curve-fieber-name') || ''; } catch { /* private mode */ }
     name.addEventListener('change', () => {
