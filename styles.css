@@ -231,9 +231,8 @@ body {
 .switch i { width: 52px; height: 28px; border-radius: 14px; background: radial-gradient(circle at 38px 14px, #111 0 10px, transparent 11px) var(--gold); }
 .switch.off i { background: radial-gradient(circle at 14px 14px, #111 0 10px, transparent 11px) #666; }
 .switch b { min-width: 26px; text-align: left; text-transform: uppercase; }
-#round-toggle-list.overruled { opacity: .35; pointer-events: none; }
-#every-round { display: flex; align-items: center; gap: 10px; margin: 10px 0 18px; color: #ccc; font-size: 15px; }
-#every-round select { min-height: 44px; margin-left: auto; padding: 0 10px; border: 1px solid #555; background: #151515; color: #fff; font-size: 16px; }
+#round-toggle-list { margin-bottom: 18px; }
+#always-row { display: flex; align-items: center; margin: -4px 0 8px; color: #ccc; font-size: 15px; }
 #scoreboard {
   position: relative;
   padding: 24px 14px 18px 12px;

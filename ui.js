@@ -48,7 +48,8 @@ export class UI {
     this.pairing = 0;     // who plays with whom
     this.roundsEnabled = true; // the switch for all special rounds
     try { this.roundsEnabled = localStorage.getItem('curve-fieber-rounds') !== 'off'; } catch { /* private mode */ }
-    this.everyRound = ''; // a special round chosen to come every time
+    this.alwaysSpecial = false; // every round is a special one
+    try { this.alwaysSpecial = localStorage.getItem('curve-fieber-always') === 'on'; } catch { /* private mode */ }
     this.soundEnabled = true;
     this.musicChoice = null; // 'on' or 'off' once someone chose
     try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
@@ -147,19 +148,24 @@ export class UI {
       this.onTeams?.();
     };
     this.showTeams();
-    const roundSwitch = document.querySelector('#rounds-switch');
     const roundList = document.querySelector('#round-toggle-list');
+    const switches = [['#rounds-switch', 'roundsEnabled', 'curve-fieber-rounds'], ['#always-switch', 'alwaysSpecial', 'curve-fieber-always']];
     const showRounds = () => {
-      this.showOption(roundSwitch, this.roundsEnabled);
-      roundSwitch.setAttribute('aria-checked', this.roundsEnabled);
+      for (const [id, setting] of switches) {
+        const button = document.querySelector(id);
+        this.showOption(button, this[setting]);
+        button.setAttribute('aria-checked', this[setting]);
+      }
       roundList.classList.toggle('hidden', !this.roundsEnabled);
-      document.querySelector('#every-round').classList.toggle('hidden', !this.roundsEnabled);
+      document.querySelector('#always-row').classList.toggle('hidden', !this.roundsEnabled);
     };
-    roundSwitch.onclick = () => {
-      this.roundsEnabled = !this.roundsEnabled;
-      try { localStorage.setItem('curve-fieber-rounds', this.roundsEnabled ? 'on' : 'off'); } catch { /* private mode */ }
-      showRounds();
-    };
+    for (const [id, setting, key] of switches) {
+      document.querySelector(id).onclick = () => {
+        this[setting] = !this[setting];
+        try { localStorage.setItem(key, this[setting] ? 'on' : 'off'); } catch { /* private mode */ }
+        showRounds();
+      };
+    }
     showRounds();
     roundList.innerHTML = '';
     SPECIAL_ROUNDS.forEach(type => {
@@ -174,13 +180,6 @@ export class UI {
       });
       roundList.appendChild(button);
     });
-    const every = document.querySelector('#every-round select');
-    every.innerHTML = '<option value="">Off</option>' + SPECIAL_ROUNDS.map(type => `<option value="${type.id}">${type.label}</option>`).join('');
-    every.value = this.everyRound;
-    every.onchange = () => {
-      this.everyRound = every.value;
-      roundList.classList.toggle('overruled', !!every.value);
-    };
     // Preset buttons (filter-style pills) bulk-set all power-up toggles.
     const PRESETS = {
       all: POWER_TYPES.map(t => t.id),

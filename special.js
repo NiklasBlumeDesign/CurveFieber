@@ -96,7 +96,8 @@ export class SpecialRounds {
     this.moveWalls(0);
   }
 
-  // Chooses what the coming round is. Never the first one, never two in a row.
+  // Chooses what the coming round is. Never the first one, never two in a row, unless
+  // every round is to be a special one.
   pick() {
     this.type = null;
     this.phase = 'soon';
@@ -104,10 +105,8 @@ export class SpecialRounds {
     this.burst = null;
     this.moveWalls(0);
     const { ui } = this.game;
-    const possible = SPECIAL_ROUNDS.filter(type => ui.roundsEnabled && (!type.fits || type.fits(this.game)));
-    const choices = possible.filter(type => ui.enabledRounds[type.id]);
-    const forced = possible.find(type => type.id === ui.everyRound);
-    if (forced) this.type = this.lastType = forced;
+    const choices = SPECIAL_ROUNDS.filter(type => ui.roundsEnabled && ui.enabledRounds[type.id] && (!type.fits || type.fits(this.game)));
+    if (ui.alwaysSpecial && choices.length) this.type = this.lastType = choices[Math.floor(Math.random() * choices.length)];
     else if (choices.length && this.normalRounds >= 1 && (this.normalRounds >= 4 || Math.random() < .4)) {
       const others = choices.filter(type => type !== this.lastType);
       const from = others.length ? others : choices;
