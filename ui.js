@@ -265,7 +265,7 @@ export class UI {
     });
   }
 
-  // Name and keys of everyone who plays on the host's device in an online room.
+  // Name and keys of everyone who plays on this device in an online room.
   showDevicePlayers(locals, onName) {
     this.cancelBinding();
     document.querySelector('#device-players').replaceChildren(...locals.map(local => {
@@ -274,7 +274,6 @@ export class UI {
       row.innerHTML = `<span class="color-dot"></span><input type="text" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Name">
         <button class="key-box" data-side="left" aria-label="Key for left"></button>
         <button class="key-box" data-side="right" aria-label="Key for right"></button>`;
-      row.querySelector('.color-dot').style.background = local.slot.color;
       const input = row.querySelector('input');
       input.value = local.name;
       input.addEventListener('input', () => { local.name = input.value; onName(); });

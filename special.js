@@ -18,7 +18,7 @@ export const SPECIAL_ROUNDS = [
   {
     // Only works if nobody else looks at the same screen.
     id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160,
-    fits: game => game.players.filter(player => !player.bot && !player.remote).length < 2
+    fits: game => game.players.filter(player => !player.bot && !player.remote).length < 2 && !game.players.some(player => player.seat)
   },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => Math.min(450, t * 6) },
   { id: 'carousel', name: 'CAROUSEL', label: 'Carousel', hint: 'Round and round we go!', icon: './textures/round_carousel_a.png', turn: t => t < 4 ? 2.75 * t * t : 22 * (t - 2), trouble: .3 },

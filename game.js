@@ -271,7 +271,7 @@ class Game {
       entries = assignTeams(entries, this.ui.pairing);
     }
     const playerConfigs = entries.map((cfg, i) => ({
-      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex, cid: cfg.cid, remote: cfg.remote, team: cfg.team
+      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex, cid: cfg.cid, seat: cfg.seat, remote: cfg.remote, team: cfg.team
     }));
     
     this.players = playerConfigs.map((cfg, i) => new Player(cfg, i));

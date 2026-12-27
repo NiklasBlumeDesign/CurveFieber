@@ -16,6 +16,7 @@ export class Player {
     this.personality = config.personality || { aggression: 0.5, unpredictability: 0.5, creativity: 0.3, powerups: 0.5 };
     this.enabled = config.enabled;
     this.cid = config.cid ?? null; // online: which guest this curve belongs to
+    this.seat = config.seat ?? 0;   // which of the people on that device
     this.remote = !!config.remote; // online: steered from another device
     this.alive = true;
     this.score = 0;

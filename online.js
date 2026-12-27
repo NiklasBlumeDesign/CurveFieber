@@ -110,8 +110,13 @@ export class Online {
   }
 
   showDevice() {
-    this.game.ui.showDevicePlayers(this.game.net.locals, () => this.showRoster());
-    this.showRoster();
+    const session = this.game.net;
+    const changed = () => {
+      if (!this.host) session.publish(); // the host's answer brings the new list
+      this.showRoster();
+    };
+    this.game.ui.showDevicePlayers(session.locals, changed);
+    changed();
   }
 
   join() {
@@ -156,8 +161,7 @@ export class Online {
     $('#guest-wait').classList.toggle('hidden', host);
     $('#room-code-label').textContent = this.code;
     this.game.ui.show('online-lobby');
-    if (host) this.showDevice();
-    else this.showRoster();
+    this.showDevice();
     this.showInvite();
     this.keepAwake();
   }
@@ -234,29 +238,35 @@ export class Online {
       const note = document.createElement('span');
       note.className = 'online-note';
       const team = player.team == null ? '' : `Team ${TEAMS[player.team].name}`;
-      const role = player.kind === 'bot' ? 'Bot' : player.slot ? (i ? 'On this device' : 'You, host') : player.cid === this.cid ? 'You' : i ? '' : 'Host';
+      const first = players.find(other => other.kind === 'human' && other.cid === player.cid && !other.seat);
+      const role = player.kind === 'bot' ? 'Bot'
+        : player.seat ? (player.cid === this.cid ? 'On this device' : first ? `With ${first.name}` : '')
+          : [player.cid === this.cid && 'You', !i && 'Host'].filter(Boolean).join(', ').replace(', H', ', h');
       note.textContent = [role, team].filter(Boolean).join(' · ');
       const ping = document.createElement('span');
       setPing(ping, player.kind === 'bot' ? 0 : player.ping);
       row.append(dot, name, note, ping);
       list.appendChild(row);
     });
+    // Who plays on this device, with the colors from the list above.
+    $('#local-count').textContent = session.locals.length;
+    $('#locals-minus').disabled = session.locals.length === 1;
+    $('#locals-plus').disabled = session.localsFull();
+    $('#device-players').classList.toggle('hidden', session.locals.length === 1 && isTouchDevice());
+    const own = players.filter(player => player.kind === 'human' && player.cid === this.cid);
+    document.querySelectorAll('#device-players .color-dot').forEach((dot, seat) => { dot.style.background = own[seat]?.color || '#555'; });
     if (this.host) {
       const { teams } = this.game.ui; // 2 vs 2 sets the number of bots by itself
       $('#bot-count').textContent = players.filter(player => player.kind === 'bot').length;
-      $('#local-count').textContent = session.locals.length;
-      $('#locals-minus').disabled = session.locals.length === 1;
-      $('#locals-plus').disabled = session.localsFull();
-      const alone = session.locals.length === 1 && isTouchDevice();
-      $('#device-players').classList.toggle('hidden', alone);
       $('#bots-minus').disabled = teams || session.bots === 0;
       $('#bots-plus').disabled = teams || players.length >= MAX_PLAYERS;
       this.game.ui.showTeams();
       $('#start-online').disabled = players.length < 2;
       if (this.game.mode === 'lobby') session.publish();
     } else {
-      const full = players.length && !players.some(player => player.cid === this.cid) && players.filter(player => player.kind === 'human').length >= MAX_PLAYERS;
-      $('#guest-wait').textContent = full ? 'This room is full.' : 'Waiting for the host to start.';
+      const full = own.length < session.locals.length && players.filter(player => player.kind === 'human').length >= MAX_PLAYERS;
+      $('#guest-wait').textContent = !full ? 'Waiting for the host to start.'
+        : own.length ? `This room is full. Only ${own.map(player => player.name).join(' and ')} can play.` : 'This room is full.';
     }
   }
 

@@ -20,15 +20,34 @@ const number = value => (Number.isFinite(value) ? value : 0);
 const tenths = ms => Math.round(ms * 10) / 10;
 export const cleanName = value => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, 12) || 'Player';
 
-export class HostSession {
+// The people who play on this device, on the host's as well as on a guest's. Each has a
+// name and a slot in ui.players, which knows the keys. A player in the room is found by
+// the device's id (cid) and the place among those people (seat).
+class DeviceSession {
   constructor(game, transport, me) {
     this.game = game;
     this.transport = transport;
     this.me = me;
-    // Who plays on this device: { name, slot }, the slot in ui.players has the color and
-    // the keys. The first one is `me`.
     this.locals = [{ name: me.name, slot: game.ui.players[0] }];
-    this.guests = [];           // { cid, name, id, online, log, ... } in joining order
+  }
+
+  addLocal() {
+    const slot = this.game.ui.players.find(player => !this.locals.some(local => local.slot === player));
+    if (this.localsFull() || !slot) return;
+    this.locals.push({ name: slot.name, slot });
+  }
+
+  removeLocal() { if (this.locals.length > 1) this.locals.pop(); }
+
+  localsFull() {
+    return this.othersCount() + this.locals.length >= MAX_PLAYERS || (isTouchDevice() && this.locals.length >= this.game.touch.maxPlayers);
+  }
+}
+
+export class HostSession extends DeviceSession {
+  constructor(game, transport, me) {
+    super(game, transport, me);
+    this.guests = [];           // { cid, names, id, online, log, ... } in joining order
     this.bots = 0;
     this.trails = new TrailSender(game.world);
     this.clearCount = 0;
@@ -47,8 +66,13 @@ export class HostSession {
   }
 
   roster() {
-    return [...this.locals.map(({ name, slot }, i) => ({ cid: i ? null : this.me.cid, name: cleanName(name), slot, online: true })), ...this.guests];
+    return [
+      ...this.locals.map(({ name, slot }, seat) => ({ cid: this.me.cid, seat, name: cleanName(name), slot, online: true })),
+      ...this.guests.flatMap(({ cid, names, online, ping }) => names.map((name, seat) => ({ cid, seat, name, online, ping })))
+    ];
   }
+
+  othersCount() { return this.roster().length - this.locals.length; }
 
   lobbyPlayers() {
     const humans = this.roster().slice(0, MAX_PLAYERS);
@@ -66,25 +90,12 @@ export class HostSession {
     return teams ? assignTeams(players, pairing) : players;
   }
 
-  // One player more or less on this device.
-  addLocal() {
-    const slot = this.game.ui.players.find(player => !this.locals.some(local => local.slot === player));
-    if (this.localsFull() || !slot) return;
-    this.locals.push({ name: slot.name, slot });
-  }
-
-  removeLocal() { if (this.locals.length > 1) this.locals.pop(); }
-
-  localsFull() {
-    return this.roster().length >= MAX_PLAYERS || (isTouchDevice() && this.locals.length >= this.game.touch.maxPlayers);
-  }
-
   receive(id, data) {
     if (!data || typeof data.c !== 'string' || !data.c || data.c === this.me.cid) return;
     let guest = this.guests.find(g => g.cid === data.c);
     if (!guest) {
       if (this.roster().length >= MAX_PLAYERS) return;
-      guest = { cid: data.c.slice(0, 16), log: [], lastInput: -1, offset: null, late: 30, ack: -1, ackAt: performance.now() };
+      guest = { cid: data.c.slice(0, 16), names: [], log: [], lastInput: -1, offset: null, late: 30, ack: -1, ackAt: performance.now() };
       this.guests.push(guest);
     }
     const now = performance.now();
@@ -101,9 +112,11 @@ export class HostSession {
       guest.offset = null;
       guest.time = null;
     }
-    const changed = !guest.online || guest.name !== cleanName(data.n);
+    const names = (Array.isArray(data.n) ? data.n.slice(0, MAX_PLAYERS) : [data.n]).map(cleanName);
+    // During a match everyone stays in their place.
+    const changed = !guest.online || (this.game.mode === 'lobby' && names.join('\n') !== guest.names.join('\n'));
     guest.online = true;
-    guest.name = cleanName(data.n);
+    if (this.game.mode === 'lobby' || !guest.names.length) guest.names = names.length ? names : [cleanName()];
     // Guest clock -> host clock, following the fastest deliveries.
     const offset = now - clock;
     guest.offset = guest.offset === null || offset < guest.offset ? offset : guest.offset + (offset - guest.offset) * .02;
@@ -114,7 +127,7 @@ export class HostSession {
     for (const entry of Array.isArray(data.i) ? data.i.slice(-8) : []) {
       if (!Array.isArray(entry) || !(entry[0] > guest.lastInput)) continue;
       guest.lastInput = entry[0];
-      guest.log.push({ time: number(entry[1]), bits: entry[2] & 3 });
+      guest.log.push({ time: number(entry[1]), bits: number(entry[2]) });
     }
     if (guest.log.length > 60) guest.log.splice(0, guest.log.length - 60);
     if (Array.isArray(data.a) && data.a[0] === this.epoch && data.a[1] > guest.ack) {
@@ -145,6 +158,7 @@ export class HostSession {
         bits = entry.bits;
       }
     }
+    bits >>= 2 * player.seat; // two for everyone on that device
     return { left: !!(bits & 1), right: !!(bits & 2) };
   }
 
@@ -262,7 +276,7 @@ export class HostSession {
     const message = {
       m: lobby ? 'lobby' : 'play',
       k: ++this.count,
-      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0, p.team ?? -1]),
+      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0, p.team ?? -1, p.seat || 0]),
       // Per player: the guest's last clock value, how long it waited here, and its ping.
       pi: players.map(p => {
         const guest = p.cid && this.guests.find(g => g.cid === p.cid);
@@ -343,11 +357,11 @@ export class HostSession {
   }
 }
 
-export class ClientSession {
+export class ClientSession extends DeviceSession {
   constructor(game, transport, me) {
-    this.game = game;
-    this.transport = transport;
-    this.me = me;
+    super(game, transport, me);
+    this.rosterRows = [];
+    this.own = [];              // the curves steered on this device
     this.trails = new TrailReceiver();
     this.inputs = [];           // [number, time, bits]
     this.inputCount = 0;
@@ -371,8 +385,10 @@ export class ClientSession {
     this.publish();
   }
 
+  othersCount() { return this.rosterRows.filter(row => row.kind === 'human' && row.cid !== this.me.cid).length; }
+
   publish() {
-    const message = { c: this.me.cid, n: this.me.name, t: tenths(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack], p: this.ping };
+    const message = { c: this.me.cid, n: this.locals.map(local => cleanName(local.name)), t: tenths(performance.now()), i: this.inputs.slice(-6), a: [this.epoch, this.ack], p: this.ping };
     if (this.missing) message.r = this.epoch;
     this.lastPublish = performance.now();
     this.transport.publish(message);
@@ -383,7 +399,7 @@ export class ClientSession {
     this.count = data.k;
     this.lastHeard = performance.now();
     this.rosterRows = data.ro.slice(0, MAX_PLAYERS).map((row, i) => ({
-      ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human', team: row?.[4] === 0 || row?.[4] === 1 ? row[4] : null
+      ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human', team: row?.[4] === 0 || row?.[4] === 1 ? row[4] : null, seat: number(row?.[5])
     }));
     this.measurePing(data);
     this.hearSong(data);
@@ -468,12 +484,13 @@ export class ClientSession {
     if (key === this.rosterKey) return;
     this.rosterKey = key;
     const { game } = this;
-    game.players = this.rosterRows.map((row, i) => new Player({
-      ...row, enabled: true, left: 'ArrowLeft', right: 'ArrowRight', remote: row.cid !== this.me.cid
-    }, i));
+    game.players = this.rosterRows.map((row, i) => {
+      const slot = row.cid === this.me.cid && this.locals[row.seat]?.slot;
+      return new Player({ ...row, enabled: true, left: slot?.left, right: slot?.right, padIndex: slot?.padIndex, remote: !slot }, i);
+    });
     game.players.forEach(player => { player.shift = { x: 0, y: 0 }; });
-    this.own = game.players.find(player => player.cid === this.me.cid) || null;
-    game.touch.layout(this.own ? [{ id: this.own.id, color: this.own.color }] : []);
+    this.own = game.players.filter(player => !player.bot && !player.remote);
+    game.touch.layout(this.own.map(({ id, color }) => ({ id, color })));
     game.refreshPadAssignment();
   }
 
@@ -536,7 +553,7 @@ export class ClientSession {
     const el = game.roundMessage;
     const silent = performance.now() - this.lastHeard > 2000;
     const ms = this.state.ms;
-    const key = silent ? 'silent' : JSON.stringify(ms) + !!this.own;
+    const key = silent ? 'silent' : JSON.stringify(ms) + this.own.length;
     if (key === this.messageKey) return;
     this.messageKey = key;
     el.dataset.sub = '';
@@ -556,7 +573,7 @@ export class ClientSession {
     } else {
       el.textContent = '';
     }
-    if (!this.own && !silent) el.dataset.sub = 'You join in the next match';
+    if (!this.own.length && !silent) el.dataset.sub = 'You join in the next match';
   }
 
   bitsAt(time) {
@@ -572,9 +589,12 @@ export class ClientSession {
     const { game } = this;
     if (game.mode !== 'client' || !this.state) return;
     const now = performance.now();
-    if (this.own) {
-      const steer = game.localSteer(this.own);
-      const bits = (steer.left ? 1 : 0) | (steer.right ? 2 : 0);
+    if (this.own.length) {
+      let bits = 0;
+      for (const player of this.own) {
+        const steer = game.localSteer(player);
+        bits |= ((steer.left ? 1 : 0) | (steer.right ? 2 : 0)) << 2 * player.seat;
+      }
       if (bits !== (this.inputs.at(-1)?.[2] ?? 0)) {
         this.inputs.push([this.inputCount++, Math.round(now), bits]);
         if (this.inputs.length > 60) this.inputs.shift();
@@ -635,12 +655,12 @@ export class ClientSession {
     let gapRemaining = Math.max(0, -gap) / 10;
     const path = [{ x: player.x, y: player.y, draws: false }];
     if (!state.go || !player.alive || player.has('rewind')) return path;
-    const own = player === this.own && until > 0;
+    const own = this.own.includes(player) && until > 0;
     const from = own ? until : receivedAt;
     const span = Math.max(0, Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from)) * (own ? 1 : this.game.forward);
     const wallPass = player.has('ghost') || player.has('wallpass') || state.wp;
     for (let elapsed = STEP; elapsed <= span; elapsed += STEP) {
-      const steer = own ? this.bitsAt(from + elapsed) : bits & 3;
+      const steer = own ? this.bitsAt(from + elapsed) >> 2 * player.seat : bits & 3;
       let left = !!(steer & 1);
       let right = !!(steer & 2);
       if (player.has('reverse')) [left, right] = [right, left];
