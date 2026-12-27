@@ -150,6 +150,10 @@ export class Music {
   follow() {
     const { ctx } = this.audio;
     const startedAt = this.startedAt();
+    if (this.source && this.source.context !== ctx) { // the sound had to be set up anew
+      this.source = null;
+      this.delays = [];
+    }
     if (startedAt === null) this.fadeOut(.06); // about to begin again
     if (startedAt === null || ctx.state !== 'running') return;
     const delay = this.delay();
@@ -190,6 +194,10 @@ export class Music {
 
   fadeOut(seconds) {
     if (!this.source) return;
+    if (this.source.context !== this.audio.ctx) {
+      this.source = null;
+      return;
+    }
     const { currentTime } = this.audio.ctx;
     this.gain.gain.cancelScheduledValues(currentTime);
     this.gain.gain.setTargetAtTime(0, currentTime, seconds);

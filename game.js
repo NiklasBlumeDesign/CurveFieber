@@ -63,7 +63,11 @@ class Game {
     this.ui.onMusic = () => this.updateMusic();
     this.ui.onSong = () => this.changeSong();
     this.showSong();
-    document.addEventListener('visibilitychange', () => this.updateMusic());
+    document.addEventListener('visibilitychange', () => {
+      this.updateMusic();
+      this.audio.rest(document.hidden);
+    });
+    this.audio.session(this.ui.musicChoice !== 'off');
     this.keys = new Set();
     this.enabledPowerups = {};
     this.players = [];
@@ -190,6 +194,7 @@ class Game {
     } else if (this.net?.isHost !== false) { // guests hear from the host what plays
       this.playSong(screen === 'game-screen' ? this.matchSong() : LOBBY_SONG);
     }
+    this.audio.session(on);
     this.music.play(on && plays && !document.hidden);
     if (on && plays && this.net?.isHost !== false) this.music.download(this.matchSong()).catch(() => {}); // ready when the match starts
     if (this.net?.isHost !== false) this.showSong();

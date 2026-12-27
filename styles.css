@@ -287,6 +287,7 @@ body {
   font-size: 18px;
   font-weight: 800;
 }
+.team-row i { font-style: normal; }
 .score-row.dead { opacity: .45; }
 .score-row.wanted .score-name { color: #ffe800; text-decoration: underline; }
 .score-color { width: 7px; height: 22px; }
@@ -474,7 +475,11 @@ input { user-select: text; -webkit-user-select: text; }
 .touch .goal-score { min-width: 0; margin: 0; font-size: 22px; line-height: 1; }
 .touch .goal-score::before { content: "Goal "; font-size: 14px; }
 .touch #score-list { margin: 0; }
-.touch .score-row { height: 20px; font-size: 14px; }
+.touch .score-row { grid-template-columns: 5px 18px minmax(0, 1fr); height: 20px; font-size: 14px; }
+/* The points come right before the name: at the far end they would be hard to match. */
+.touch .score-value { order: 1; font-variant-numeric: tabular-nums; }
+.touch .score-name { order: 2; margin-left: 5px; }
+.touch .score-color { width: 5px; height: 16px; }
 .touch .game-options { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 0; margin: 0; }
 .touch #exit-match { grid-area: 1 / 2 / 3 / 3; }
 .touch #song-button { grid-area: 3 / 1 / 4 / 3; min-height: 30px; white-space: nowrap; }
@@ -494,12 +499,11 @@ input { user-select: text; -webkit-user-select: text; }
   }
   .touch #game-canvas { width: min(100vw, calc(100vh - 230px)); width: min(100vw, calc(100dvh - 230px)); }
   .touch #scoreboard { grid-area: score; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; min-height: 52px; }
-  .touch #score-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
-  .touch .score-row { grid-template-columns: 5px minmax(0, 1fr) auto; }
+  .touch #score-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 8px; }
+  .touch .team-row i { display: none; }
   /* A long title grows to the left instead of taking room from the names. */
   .touch #song-button { justify-self: end; margin-left: -90px; }
-  .touch .score-name { margin-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
-  .touch .score-color { width: 5px; height: 16px; }
+  .touch .score-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   .touch .pad-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
   .touch .pad-strip.near { grid-area: near; }
   .touch .pad-strip.far { grid-area: far; transform: rotate(180deg); }

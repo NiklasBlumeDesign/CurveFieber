@@ -20,9 +20,9 @@ export function keyLabel(code) {
   if (map[code]) return map[code];
   if (/^Key/.test(code)) return code.slice(3);
   if (/^Digit/.test(code)) return code.slice(5);
+  if (/^GAMEPAD_/.test(code)) return `🎮 ${['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT'][code.slice(8)]}`;
   return code;
 }
-
 
 // Generate random personality for a bot (all traits between 0-1)
 function randomPersonality() {
@@ -204,6 +204,7 @@ export class UI {
     songButton.onclick = () => this.toggleSongList();
     document.addEventListener('pointerdown', event => {
       if (!event.target.closest?.('#song-list, #song-button')) this.toggleSongList(false);
+      if (!event.target.closest?.('.key-box')) this.cancelBinding();
     });
     document.querySelector('#sound-toggle').onclick = event => {
       this.soundEnabled = !this.soundEnabled;
@@ -244,17 +245,13 @@ export class UI {
     });
   }
 
-  // A key box waits for a key or a controller button after a click.
+  // A key box waits for a key or a controller button after a click. The left one hands on
+  // to the right one, so that one click is enough for both.
   wireKeys(row, player) {
     row.querySelectorAll('.key-box').forEach(button => {
       button.textContent = keyLabel(player[button.dataset.side]);
-      button.addEventListener('click', () => {
-        this.cancelBinding();
-        this.binding = { player, side: button.dataset.side, button };
-        button.classList.add('binding');
-        button.textContent = 'PRESS';
-        this.startPadCapture();
-      });
+      const next = button.dataset.side === 'left' ? row.querySelector('.key-box[data-side="right"]') : null;
+      button.addEventListener('click', () => this.bind({ player, side: button.dataset.side, button, next }));
     });
   }
 
@@ -320,31 +317,53 @@ export class UI {
     button.classList.toggle('off', !on);
   }
 
+  bind(binding) {
+    this.cancelBinding();
+    this.binding = binding;
+    binding.button.classList.add('binding');
+    binding.button.textContent = 'PRESS';
+    this.startPadCapture();
+  }
+
   cancelBinding() {
     if (this._padCaptureTimer) clearInterval(this._padCaptureTimer);
-    if (this.binding?.button) this.binding.button.classList.remove('binding');
+    if (this.binding) {
+      const { player, side, button } = this.binding;
+      button.classList.remove('binding');
+      button.textContent = keyLabel(player[side]);
+    }
     this.binding = null;
+  }
+
+  finishBinding(code) {
+    const { player, side, next } = this.binding;
+    player[side] = code;
+    this.cancelBinding();
+    if (next) this.bind({ player, side: 'right', button: next, second: true });
   }
 
   handleKeydown(event) {
     if (!this.binding) return false;
     event.preventDefault();
-    const code = event.code;
-    this.binding.player[this.binding.side] = code;
-    this.binding.button.textContent = keyLabel(code);
-    this.cancelBinding();
+    if (event.repeat) return true; // still the key for the other side
+    const { second, player } = this.binding;
+    if (second && event.code === 'Escape') this.cancelBinding(); // the right key stays as it was
+    else if (!second || event.code !== player.left) this.finishBinding(event.code);
     return true;
   }
 
   startPadCapture() {
     if (this._padCaptureTimer) clearInterval(this._padCaptureTimer);
-    
+    let before = null; // what is still held from the other side does not count
     this._padCaptureTimer = setInterval(() => {
       const binding = this.binding; // Capture reference at start of interval
       if (!binding) { clearInterval(this._padCaptureTimer); return; }
       
       const pads = Array.from(navigator.getGamepads()).filter(p => p && p.connected);
-      for (const pad of pads) {
+      const held = pads.map(pad => pad.buttons.some(button => button.pressed || button.value > .3) || Math.abs(pad.axes[0]) > .3);
+      before = before ? before.map((was, i) => was && held[i]) : held;
+      for (const [n, pad] of pads.entries()) {
+        if (before[n]) continue;
         let detected = null;
         
         // Button check - Xbox standard layout: A=0,B=1,X=2,Y=3,LB=4,RB=5,LT=6,RT=7
@@ -363,22 +382,10 @@ export class UI {
           clearInterval(this._padCaptureTimer);
           this._padCaptureTimer = null;
           
-          // Build display label
-          let label;
-          if (detected.startsWith('GAMEPAD_')) {
-            const idx = parseInt(detected.slice(8), 10);
-            const labels = ['A','B','X','Y','LB','RB','LT','RT'];
-            label = `🎮 ${labels[idx]}`;
-          } else { 
-            label = detected.replace(/_/g, ' ').toUpperCase(); 
-          }
-          
-          binding.button.textContent = label;
-          binding.player[binding.side] = detected.startsWith('GAMEPAD_') ? detected : 'STICK';
           binding.player.padIndex = pad.index; // remember which controller was pressed
           this.capturedPadIndex = pad.index;
           
-          this.cancelBinding(); // Clean up and allow next bind
+          this.finishBinding(detected.startsWith('GAMEPAD_') ? detected : 'STICK');
           break; // Stop scanning after first valid input found in this tick
         }
       }
@@ -389,6 +396,7 @@ export class UI {
   // Screens: home (choose a mode), lobby (one device), online-lobby, game-screen.
   show(screen) {
     this.screen = screen;
+    this.cancelBinding();
     for (const id of ['home', 'lobby', 'online-lobby', 'game-screen']) {
       document.querySelector(`#${id}`).classList.toggle('hidden', id !== screen);
     }
@@ -428,7 +436,7 @@ export class UI {
       const block = document.createElement('div');
       const gain = side.players.some(player => player.score > player.shownScore) ? ' gain' : '';
       block.innerHTML = `<div class="score-row team-row${gain}" style="color:${side.color}"><span class="score-color" style="background:${side.color}"></span>
-        <span class="score-name">${side.name}</span><span class="score-value">${side.score}</span></div>`;
+        <span class="score-name">${side.name.replace('Team ', '<i>Team </i>')}</span><span class="score-value">${side.score}</span></div>`;
       for (const player of side.players) addRow(block, player);
       list.appendChild(block);
     }

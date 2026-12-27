@@ -1,9 +1,66 @@
+const LOUDER = 4;       // all sounds, compared with the volumes below
+const LOUDEST = .43;
+const INPUT = 3;        // the loudest that the curve can round off
+
 export class AudioManager {
-  constructor() { this.ctx = null; }
-  ensure() {
-    if (!this.ctx) this.ctx = new (window.AudioContext || window.webkitAudioContext)();
-    if (this.ctx.state === 'suspended') this.ctx.resume();
+  constructor() {
+    this.ctx = null;
+    // Browsers only allow sound after a tap or key, and iPhones take it away again when
+    // another app comes to the front. So every tap asks for it as long as it is missing.
+    // These are the events that count for that; the start of a touch does not.
+    for (const type of ['pointerup', 'touchend', 'mousedown', 'click', 'keydown']) {
+      window.addEventListener(type, () => this.unlock(), { capture: true, passive: true });
+    }
   }
+
+  ensure() {
+    if (!this.ctx) this.connect(new (window.AudioContext || window.webkitAudioContext)());
+    if (this.ctx.state !== 'running') this.ctx.resume().then(() => { this.askedAt = null; }, () => {}); // 'suspended', or 'interrupted' on iPhones
+  }
+
+  unlock() {
+    if (this.ctx?.state === 'running') return;
+    // iPhones sometimes never let an interrupted one go on: take a new one.
+    if (this.askedAt && performance.now() - this.askedAt > 2000) {
+      this.ctx?.close().catch(() => {});
+      this.ctx = this.askedAt = null;
+    }
+    this.askedAt ??= performance.now();
+    this.ensure();
+    // Older iPhones only wake up when something is played during the tap.
+    const silence = this.ctx.createBufferSource();
+    silence.buffer = this.ctx.createBuffer(1, 1, 22050);
+    silence.connect(this.ctx.destination);
+    silence.start();
+  }
+
+  // While another app is in front, its music may play again on an iPhone.
+  rest(hidden) {
+    clearTimeout(this.resting);
+    if (!navigator.audioSession || !this.ctx) return;
+    if (hidden) this.resting = setTimeout(() => this.ctx.suspend().catch(() => {}), 1000);
+    else this.ensure();
+  }
+
+  // Sounds are made much louder, but rounded off below LOUDEST. Together with the music,
+  // which stays below .55, they can never be too much for the speaker.
+  connect(ctx) {
+    this.ctx = ctx;
+    const curve = new Float32Array(2049);
+    for (let i = 0; i < curve.length; i++) curve[i] = LOUDEST * Math.tanh((i / 1024 - 1) * INPUT / LOUDEST);
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = curve;
+    this.out = ctx.createGain();
+    this.out.gain.value = LOUDER / INPUT;
+    this.out.connect(shaper).connect(ctx.destination);
+  }
+
+  // The silent switch of an iPhone also silences web pages, unless they say that they
+  // play music. That pauses music of other apps, so only while there is some here.
+  session(music) {
+    try { if (navigator.audioSession) navigator.audioSession.type = music ? 'playback' : 'ambient'; } catch { /* not offered */ }
+  }
+
   tone(frequency, duration, type = 'sine', volume = .035, delay = 0) {
     this.ensure();
     const start = this.ctx.currentTime + delay;
@@ -13,7 +70,7 @@ export class AudioManager {
     oscillator.frequency.setValueAtTime(frequency, start);
     gain.gain.setValueAtTime(volume, start);
     gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
-    oscillator.connect(gain).connect(this.ctx.destination);
+    oscillator.connect(gain).connect(this.out);
     oscillator.start(start);
     oscillator.stop(start + duration);
   }
@@ -40,11 +97,11 @@ export class AudioManager {
     thump.frequency.setValueAtTime(170, start);
     thump.frequency.exponentialRampToValueAtTime(38, start + .5);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(.3, start);
+    gain.gain.setValueAtTime(.15, start);
     gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
     noise.connect(filter).connect(gain);
     thump.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(this.out);
     noise.start(start);
     thump.start(start);
     thump.stop(start + duration);
@@ -72,7 +129,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(.0001, start + 7);
     // Its own volume, so that it can be cut short.
     this.rushing = ctx.createGain();
-    noise.connect(filter).connect(gain).connect(this.rushing).connect(ctx.destination);
+    noise.connect(filter).connect(gain).connect(this.rushing).connect(this.out);
     noise.start(start);
     noise.stop(start + 7);
   }
@@ -101,7 +158,7 @@ export class AudioManager {
     gain.gain.exponentialRampToValueAtTime(volume, start + duration * .3);
     gain.gain.setValueAtTime(volume, start + duration * .7);
     gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
-    noise.connect(filter).connect(gain).connect(ctx.destination);
+    noise.connect(filter).connect(gain).connect(this.out);
     noise.start(start);
   }
   win() {
