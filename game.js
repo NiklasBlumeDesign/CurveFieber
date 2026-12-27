@@ -41,6 +41,7 @@ class Game {
     this.undrawn = [];        // new pieces of trail, painted together once per frame
     this.trailCtx = this.trailCanvas.getContext('2d');
     this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+    this.trailCanvas.addEventListener('contextrestored', () => { this.trailCanvasDirty = true; });
     this.border = 3;
     // Inner face of the gold border stroke (drawn at inset 3 with width 6).
     this.wallInner = this.border + 3;
@@ -246,6 +247,7 @@ class Game {
 
   rebuildTrailCanvas() {
     if (this.mode === 'client') {
+      this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
       this.net.rebuildTrailCanvas();
       return;
     }
@@ -1112,7 +1114,8 @@ class Game {
     el.textContent = text;
     // Inverted: winner-coloured text with a white outline.
     el.style.color = color;
-    el.style.textShadow = [
+    // A tie is gold itself: with a gold outline, it would look like printed twice.
+    el.style.textShadow = color === '#e5c100' ? '2px 2px 3px #000' : [
       '-2px -2px 0 #e5c100', '2px -2px 0 #e5c100', '-2px 2px 0 #e5c100', '2px 2px 0 #e5c100',
       '3px 3px 5px #000'
     ].join(',');
@@ -1276,6 +1279,10 @@ class Game {
   }
 
   render() {
+    // A phone may throw away the picture of the trails, for example while another app is
+    // in front. It comes back empty and without its scale, which would put every line
+    // drawn from then on beside its head.
+    if (Math.abs(this.trailCtx.getTransform().a - this.renderScale) > .001) this.trailCanvasDirty = true;
     if (this.trailCanvasDirty) this.rebuildTrailCanvas();
     // Identity-transform section: clear + composite the pixel-perfect trail layer.
     this.ctx.setTransform(1, 0, 0, 1, 0, 0);
