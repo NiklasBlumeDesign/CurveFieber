@@ -30,4 +30,5 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `session.js` | host and guest side of a match |
 | `trail-sync.js` | sends trails from the host to the guests |
 | `transport.js`, `server.js` | connection between the phones: direct (WebRTC) where the networks allow it, otherwise over the server |
-| `music.js`, `apex-point.mp3` | background music, in step on all phones of a room (song made with Google's generative AI) |
+| `music.js` | background music, in step on all phones of a room |
+| `songs.js`, `*.mp3` | the songs to choose from and how to add one ("Apex Point" and "Afternoon Gambit" were made with Google's generative AI) |

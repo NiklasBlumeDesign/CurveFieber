@@ -1,5 +1,6 @@
 import { POWER_TYPES } from './powerups.js';
 import { SPECIAL_ROUNDS } from './special.js';
+import { SONGS, songById } from './songs.js';
 import { sidesOf, TEAM_PLAYERS, TEAMS } from './teams.js';
 
 export const ROSTER = [
@@ -52,7 +53,11 @@ export class UI {
     try { this.alwaysSpecial = localStorage.getItem('curve-fieber-always') === 'on'; } catch { /* private mode */ }
     this.soundEnabled = true;
     this.musicChoice = null; // 'on' or 'off' once someone chose
-    try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
+    this.song = SONGS[0];
+    try {
+      this.musicChoice = localStorage.getItem('curve-fieber-music');
+      this.song = songById(localStorage.getItem('curve-fieber-song'));
+    } catch { /* private mode */ }
     this.binding = null;
     this.screen = 'home';
     this.capturedPadIndex = null; // pad whose last press was consumed as a key binding
@@ -200,6 +205,11 @@ export class UI {
       this.musicChoice = event.currentTarget.classList.contains('off') ? 'on' : 'off';
       try { localStorage.setItem('curve-fieber-music', this.musicChoice); } catch { /* private mode */ }
       this.onMusic?.();
+    };
+    document.querySelector('#song-button').onclick = () => {
+      this.song = SONGS[(SONGS.indexOf(this.song) + 1) % SONGS.length];
+      try { localStorage.setItem('curve-fieber-song', this.song.id); } catch { /* private mode */ }
+      this.onSong?.();
     };
     document.querySelector('#sound-toggle').onclick = event => {
       this.soundEnabled = !this.soundEnabled;

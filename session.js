@@ -1,6 +1,7 @@
 import { Player } from './player.js';
 import { POWER_TYPES } from './powerups.js';
 import { assignTeams, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
+import { songById } from './songs.js';
 import { TrailSender, TrailReceiver } from './trail-sync.js';
 
 // One phone (the host) runs the whole game. Guests send their steering and draw
@@ -247,7 +248,8 @@ export class HostSession {
         return guest ? [guest.clock, tenths(performance.now() - guest.clockAt), guest.ping] : 0;
       }),
       no: tenths(performance.now()), // for comparing clocks
-      mu: Math.round(this.songBegan)
+      so: game.ui.song.id,
+      mu: this.songBegan === null ? null : Math.round(this.songBegan) // null: not yet
     };
     if (!lobby) this.addMatchState(message);
     this.transport.publish(message);
@@ -360,6 +362,7 @@ export class ClientSession {
       ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human', team: row?.[4] === 0 || row?.[4] === 1 ? row[4] : null
     }));
     this.measurePing(data);
+    this.hearSong(data);
     if (data.m !== 'play') {
       if (this.game.mode === 'client') {
         this.game.mode = 'lobby';
@@ -392,17 +395,25 @@ export class ClientSession {
     // The host wrote this half a trip ago.
     this.clocks.push({ at: now, trip, ahead: number(data.no) + trip / 2 - now });
     this.clocks = this.clocks.filter(clock => now - clock.at < 15000);
-    this.songBegan = number(data.mu);
     this.pings.push(Math.max(1, trip));
     if (this.pings.length > 9) this.pings.shift();
     // The middle value: one late message should not make the display jump.
     this.ping = Math.round([...this.pings].sort((a, b) => a - b)[this.pings.length >> 1]);
   }
 
+  hearSong(data) {
+    this.songBegan = data.mu === null ? null : number(data.mu);
+    const song = songById(data.so);
+    if (song === this.song) return;
+    this.song = song;
+    this.game.showSong(song);
+    if (this.game.ui.musicChoice !== 'off') this.game.music.load().catch(() => {}); // ready when it is needed
+  }
+
   // When the music began, on this phone's clock. The fastest messages are the ones
   // that were not held up anywhere, so they show best how the clocks differ.
   songStart() {
-    if (this.clocks.length < 3) return null;
+    if (this.songBegan === null || this.clocks.length < 3) return null;
     const best = [...this.clocks].sort((a, b) => a.trip - b.trip).slice(0, 3);
     return this.songBegan - best.reduce((sum, clock) => sum + clock.ahead, 0) / best.length;
   }

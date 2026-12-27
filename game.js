@@ -57,6 +57,8 @@ class Game {
     this.ui.lobbyPlayers = () => this.net ? this.net.lobbyPlayers?.() || [] : assignTeams(this.ui.players.filter(p => p.enabled), this.ui.pairing);
     this.ui.onTeams = () => this.net && this.online.showRoster();
     this.ui.onMusic = () => this.updateMusic();
+    this.ui.onSong = () => this.changeSong();
+    this.showSong(this.ui.song);
     document.addEventListener('visibilitychange', () => this.updateMusic());
     this.keys = new Set();
     this.enabledPowerups = {};
@@ -143,6 +145,29 @@ class Game {
     const on = this.ui.musicChoice !== 'off';
     this.ui.showOption(document.querySelector('#music-toggle'), on);
     this.music.play(on && this.ui.screen === 'game-screen' && !document.hidden);
+  }
+
+  // The host chooses the song for everyone in the room. It starts from its beginning, as
+  // soon as this phone has loaded it.
+  async changeSong() {
+    const { song } = this.ui;
+    this.showSong(song);
+    this.setSongStart(null);
+    if (this.ui.musicChoice !== 'off') await this.music.load().catch(() => {});
+    const waiting = (this.net ? this.net.songStart() : this.songStart) === null;
+    if (waiting && song === this.music.song) this.setSongStart(performance.now() + 700); // enough for everyone to hear about it
+  }
+
+  setSongStart(time) {
+    if (this.net) this.net.songBegan = time;
+    else this.songStart = time;
+  }
+
+  showSong(song) {
+    this.music.choose(song);
+    const button = document.querySelector('#song-button');
+    button.querySelector('b').textContent = song.name;
+    button.disabled = !!this.net && !this.online.host;
   }
 
   // Phones vibrate when anyone crashes. iPhones do not offer this to web pages.

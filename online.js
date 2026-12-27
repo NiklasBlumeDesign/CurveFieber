@@ -135,12 +135,15 @@ export class Online {
     this.showRoster();
     this.showInvite();
     this.keepAwake();
-    if (this.game.ui.musicChoice !== 'off') this.game.music.load().catch(() => {}); // ready when the match starts
+    this.game.showSong(session.song || this.game.ui.song);
+    // Guests learn from the host which song to load.
+    if (host && this.game.ui.musicChoice !== 'off') this.game.music.load().catch(() => {}); // ready when the match starts
   }
 
   leave() {
     this.game.net?.close();
     this.game.net = null;
+    this.game.showSong(this.game.ui.song);
     this.game.mode = 'lobby';
     this.game.players = [];
     this.game.roundMessage.dataset.sub = '';

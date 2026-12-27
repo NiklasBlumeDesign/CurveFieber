@@ -286,6 +286,11 @@ body {
 .game-option span::after { content: ":"; }
 .touch .game-option span::after { content: none; }
 .game-option b { color: #66aaff; margin-left: 8px; text-transform: lowercase; }
+#song-button b { text-transform: none; }
+#song-button b::after { content: " ›"; }
+#song-button:disabled { cursor: default; }
+#song-button:disabled b { color: #999; }
+#song-button:disabled b::after { content: none; }
 .continue-hint {
   margin-top: 40px;
   color: white;
@@ -426,7 +431,7 @@ input { user-select: text; -webkit-user-select: text; }
 
 .touch #scoreboard { z-index: 2; padding: 6px 10px; background: transparent; pointer-events: none; }
 .touch #scoreboard button { pointer-events: auto; }
-.touch .goal-label, .touch .point-difference, .touch .game-option b, .touch .continue-hint { display: none !important; }
+.touch .goal-label, .touch .point-difference, .touch .game-option:not(#song-button) b, .touch #song-button span, .touch .continue-hint { display: none !important; }
 
 .touch #continue-hint.hidden { display: none !important; }
 .touch .goal-score { min-width: 0; margin: 0; font-size: 22px; line-height: 1; }
@@ -435,6 +440,9 @@ input { user-select: text; -webkit-user-select: text; }
 .touch .score-row { height: 20px; font-size: 14px; }
 .touch .game-options { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 0; margin: 0; }
 .touch #exit-match { grid-area: 1 / 2 / 3 / 3; }
+.touch #song-button { grid-area: 3 / 1 / 4 / 3; min-height: 30px; white-space: nowrap; }
+.touch #song-button b { margin: 0; font-size: 12px; }
+.touch #scoreboard #song-button:disabled { pointer-events: none; }
 .touch .game-option { min-height: 34px; padding: 0 8px; font: 700 14px Arial, Helvetica, sans-serif; }
 .touch .game-option span { color: #66aaff; }
 .touch .game-option.off span { color: #777; text-decoration: line-through; }
@@ -451,6 +459,8 @@ input { user-select: text; -webkit-user-select: text; }
   .touch #scoreboard { grid-area: score; display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 10px; min-height: 52px; }
   .touch #score-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; }
   .touch .score-row { grid-template-columns: 5px minmax(0, 1fr) auto; }
+  /* A long title grows to the left instead of taking room from the names. */
+  .touch #song-button { justify-self: end; margin-left: -90px; }
   .touch .score-name { margin-left: 5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
   .touch .score-color { width: 5px; height: 16px; }
   .touch .pad-strip { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; }
