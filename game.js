@@ -1203,11 +1203,17 @@ class Game {
     ctx.restore();
   }
 
-  // Crosshairs around the curve with the bounty.
+  // Crosshairs around the curve with the bounty. Whoever has a phone to themselves
+  // knows after two seconds that they are the target; everyone else keeps seeing it.
   drawBounty(ctx, player) {
+    player.wantedSince ??= this.now;
+    const here = this.players.filter(p => !p.bot && !p.remote);
+    const left = here.length === 1 && here[0] === player ? player.wantedSince + 2000 - this.now : Infinity;
+    if (left <= 0) return;
     const radius = player.thickness() / 2 + 17;
     ctx.save();
     ctx.translate(player.x, player.y);
+    ctx.globalAlpha = Math.min(1, left / 400);
     ctx.rotate(this.now / 900);
     ctx.strokeStyle = '#ffe800';
     ctx.lineWidth = 3;
@@ -1281,6 +1287,7 @@ class Game {
     for (const player of this.players) {
       if (!player.alive) continue;
       if (player.wanted) this.drawBounty(this.ctx, player);
+      else player.wantedSince = null;
       // Eraser: the white circle.
       const eraserR = player.has('eraser') ? this.eraserRadius(player) : 0;
       if (eraserR) {

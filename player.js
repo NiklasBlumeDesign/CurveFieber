@@ -49,6 +49,7 @@ export class Player {
     this.drift = 0;
     this.lure = null;
     this.wanted = false;
+    this.wantedSince = null; // when this screen first showed the crosshairs
     this.resetTick++;
   }
 
