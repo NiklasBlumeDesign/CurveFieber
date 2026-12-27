@@ -391,8 +391,6 @@ input { user-select: text; -webkit-user-select: text; }
 .online-note { margin-left: auto; color: #aaa; font-size: 14px; }
 .bot-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
 .bot-row span { margin-right: auto; }
-#music-ahead { min-width: 58px; text-align: center; font-size: 15px; }
-#music-test.chosen { background: var(--gold); color: #111; }
 #bot-count { min-width: 18px; text-align: center; }
 
 .round-message[data-sub]:not([data-sub=""])::after {

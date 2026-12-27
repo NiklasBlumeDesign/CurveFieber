@@ -134,12 +134,11 @@ class Game {
     else this.endMatchToLobby();
   }
 
-  // Music plays during matches, and in the lobby while someone adjusts its timing.
+  // Music plays during matches, unless someone turned it off on this phone.
   updateMusic() {
     const on = this.ui.musicChoice !== 'off';
     this.ui.showOption(document.querySelector('#music-toggle'), on);
-    const wanted = this.ui.screen === 'game-screen' ? on : this.ui.screen === 'online-lobby' && this.ui.musicTest;
-    this.music.play(wanted && !document.hidden);
+    this.music.play(on && this.ui.screen === 'game-screen' && !document.hidden);
   }
 
   // Phones vibrate when anyone crashes. iPhones do not offer this to web pages.

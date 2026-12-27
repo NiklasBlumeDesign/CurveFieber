@@ -51,7 +51,6 @@ export class UI {
     this.everyRound = ''; // a special round chosen to come every time
     this.soundEnabled = true;
     this.musicChoice = null; // 'on' or 'off' once someone chose
-    this.musicTest = false;  // plays in the lobby, to adjust its timing
     try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
     this.binding = null;
     this.screen = 'home';
@@ -316,8 +315,6 @@ export class UI {
   // Screens: home (choose a mode), lobby (one device), online-lobby, game-screen.
   show(screen) {
     this.screen = screen;
-    this.musicTest = false;
-    document.querySelector('#music-test').classList.remove('chosen');
     for (const id of ['home', 'lobby', 'online-lobby', 'game-screen']) {
       document.querySelector(`#${id}`).classList.toggle('hidden', id !== screen);
     }

@@ -29,14 +29,7 @@ export class Music {
     this.audio = audio;
     this.startedAt = startedAt;
     this.wanted = false;
-    this.ahead = 0;         // ms that this phone plays early, to make up for slow speakers
-    try { this.ahead = Number(localStorage.getItem('curve-fieber-music-ahead')) || 0; } catch { /* private mode */ }
     this.delays = [];
-  }
-
-  setAhead(ms) {
-    this.ahead = Math.max(-500, Math.min(500, ms));
-    try { localStorage.setItem('curve-fieber-music-ahead', this.ahead); } catch { /* private mode */ }
   }
 
   load() {
@@ -133,7 +126,7 @@ export class Music {
     const startedAt = this.startedAt();
     if (startedAt === null || ctx.state !== 'running') return;
     const delay = this.delay();
-    const songAt = time => (time * 1000 + delay - startedAt + this.ahead) / 1000;
+    const songAt = time => (time * 1000 + delay - startedAt) / 1000;
     const now = ctx.currentTime;
     if (this.source) {
       if (now < this.from.time) return;
