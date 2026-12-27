@@ -7,7 +7,7 @@ import { isTouchDevice } from './touch.js';
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
-const LIGHT = 160;
+const LIGHT = 200;
 export const SPECIAL_ROUNDS = [
   { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: LIGHT },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },

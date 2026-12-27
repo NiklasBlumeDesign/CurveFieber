@@ -212,10 +212,13 @@ body {
   text-shadow: 2px 2px 3px #000;
   pointer-events: none;
 }
+/* Lights up again and again. While it is faint, one sees who starts where behind it. */
+.round-name { animation: round-pulse 1.5s ease-in-out infinite; }
+@keyframes round-pulse { 0%, 50% { opacity: 1; } 72%, 78% { opacity: .08; } 100% { opacity: 1; } }
 .round-name:empty { display: none; }
 .round-name small, .round-name strong, .round-name span { display: block; }
 .round-name small { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
-.round-name strong { margin: 4px 0; color: var(--gold); font-size: 36px; font-weight: 900; letter-spacing: 1px; line-height: 1.05; }
+.round-name strong { margin: 4px 0; color: var(--gold); font-size: 36px; font-weight: 900; letter-spacing: 1px; line-height: 1.05; text-shadow: 2px 2px 3px #000, 0 0 22px rgba(255, 212, 0, .75); }
 .round-name span { font-size: 18px; }
 /* The end of a match. One em is 2.5 % of the arena. */
 #winner { position: absolute; inset: 0; display: grid; place-items: center; container-type: size; background: rgba(0, 0, 0, .6); pointer-events: none; }

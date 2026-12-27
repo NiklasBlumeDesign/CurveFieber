@@ -11,6 +11,7 @@ import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
 import { HOLD, result, WinnerShow } from './winner.js';
 import { setUpFullscreen } from './fullscreen.js';
+import { startPlaces } from './spawn.js';
 import { BlackHoles } from './blackhole.js';
 import { LineGlow } from './glow.js';
 import { areFoes, assignTeams, sidesOf, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
@@ -318,8 +319,9 @@ class Game {
     this.holes.clear();
     this.lineGlow.clear();
     this.effects = []; // short flashes: { x, y, color, at, size }
-    this.players.forEach(p => {
-      const position = this.findSpawn();
+    const places = startPlaces(this.players.length, this.width);
+    this.players.forEach((p, i) => {
+      const position = places[i];
       p.reset(position.x, position.y, position.angle);
       p.gapTimer = 2.5 + Math.random() * 1.5;
       p.gapRemaining = 0;
@@ -340,17 +342,6 @@ class Game {
     document.querySelector('#continue-hint').classList.add('hidden');
     this.ui.updateScores(this.players);
     this.net?.roundReset();
-  }
-
-  findSpawn() {
-    let x, y, angle;
-    for (let attempt = 0; attempt < 200; attempt++) {
-      x = 200 + Math.random() * (this.width - 400);
-      y = 200 + Math.random() * (this.height - 400);
-      angle = Math.random() * Math.PI * 2;
-      if (this.players.every(p => !p.alive || Math.hypot(p.x - x, p.y - y) > 130)) break;
-    }
-    return { x, y, angle };
   }
 
   eraseTrails() {
