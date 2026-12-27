@@ -584,8 +584,8 @@ export class ClientSession {
         continue;
       }
       if (wallPass) {
-        nx = (nx + this.game.width) % this.game.width;
-        ny = (ny + this.game.height) % this.game.height;
+        nx = this.game.wrap(nx);
+        ny = this.game.wrap(ny);
       } else if (!this.game.pointInsideArena(nx, ny, player.thickness() / 2)) {
         break;
       }

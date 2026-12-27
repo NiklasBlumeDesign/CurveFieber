@@ -206,7 +206,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  top: 14%;
+  bottom: 60%;
   text-align: center;
   color: #fff;
   text-shadow: 2px 2px 3px #000;
@@ -215,9 +215,13 @@ body {
 .round-name:empty { display: none; }
 .round-name small, .round-name strong, .round-name span { display: block; }
 .round-name small { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
-.round-name strong { margin: 4px 0; color: var(--gold); font-size: 44px; font-weight: 900; letter-spacing: 3px; }
+.round-name strong { margin: 4px 0; color: var(--gold); font-size: 36px; font-weight: 900; letter-spacing: 1px; line-height: 1.05; }
 .round-name span { font-size: 18px; }
-.rounds-head { margin-top: 18px; }
+.switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-left: auto; padding: 0; border: 0; background: none; color: #fff; font-size: 16px; cursor: pointer; }
+.switch i { width: 52px; height: 28px; border-radius: 14px; background: radial-gradient(circle at 38px 14px, #111 0 10px, transparent 11px) var(--gold); }
+.switch.off i { background: radial-gradient(circle at 14px 14px, #111 0 10px, transparent 11px) #666; }
+.switch b { min-width: 26px; text-align: left; text-transform: uppercase; }
+#round-toggle-list { margin-bottom: 18px; }
 #scoreboard {
   position: relative;
   padding: 24px 14px 18px 12px;

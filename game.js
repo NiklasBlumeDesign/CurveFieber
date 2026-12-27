@@ -626,6 +626,10 @@ class Game {
     }
     if (progress < 1) return;
     player.stopRewind();
+    // The walls may have moved over this spot.
+    const lo = this.wallInner + player.thickness() / 2 + 1;
+    player.x = Math.max(lo, Math.min(this.width - lo, player.x));
+    player.y = Math.max(lo, Math.min(this.height - lo, player.y));
     player.gapRemaining = 0;
     // Someone may have crossed this spot in the meantime: time to get clear of it.
     player.switchImmuneUntil = this.now + 600;
@@ -634,7 +638,7 @@ class Game {
   }
 
   openPortals() {
-    const margin = 110;
+    const margin = this.wallInner + 104;
     const spot = () => ({ x: margin + Math.random() * (this.width - margin * 2), y: margin + Math.random() * (this.height - margin * 2) });
     const room = gate => Math.min(...this.players.filter(p => p.alive).map(p => Math.hypot(p.x - gate.x, p.y - gate.y)));
     let best = null;
@@ -661,6 +665,13 @@ class Game {
       return { x: out.x + Math.cos(angle) * step, y: out.y + Math.sin(angle) * step };
     }
     return null;
+  }
+
+  // Out on one side, in on the other. The arena is square, but its walls can move.
+  wrap(v) {
+    const lo = this.wallInner - this.border - 3;
+    const span = this.width - lo * 2;
+    return v < lo ? v + span : v > lo + span ? v - span : v;
   }
 
   updatePlayer(player, dt) {
@@ -711,10 +722,11 @@ class Game {
     const wallPass = player.has('ghost') || player.has('wallpass') || this.now < this.wallPassUntil;
     let wrapped = false;
     if (wallPass) {
-      if (nx < 0) { nx += this.width; wrapped = true; }
-      if (nx > this.width) { nx -= this.width; wrapped = true; }
-      if (ny < 0) { ny += this.height; wrapped = true; }
-      if (ny > this.height) { ny -= this.height; wrapped = true; }
+      const wx = this.wrap(nx);
+      const wy = this.wrap(ny);
+      wrapped = wx !== nx || wy !== ny;
+      nx = wx;
+      ny = wy;
     }
     // Death as soon as the head circle touches (or clips through) the gold
     // border. Skipped while ghost/wall-pass is active (edges wrap instead).
@@ -1252,6 +1264,13 @@ class Game {
     ctx.restore();
   }
 
+  strokeWalls(ctx) {
+    ctx.strokeStyle = '#E5C100';
+    ctx.lineWidth = 6;
+    const inset = this.wallInner - 3;
+    ctx.strokeRect(inset, inset, this.width - inset * 2, this.height - inset * 2);
+  }
+
   render() {
     if (this.trailCanvasDirty) this.rebuildTrailCanvas();
     // Identity-transform section: clear + composite the pixel-perfect trail layer.
@@ -1275,15 +1294,13 @@ class Game {
     // Back to logical coordinates (world units) for everything below.
     this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     if (this.mode === 'client') this.net.drawLiveTrails(this.ctx);
+    this.special.drawBeyondWalls(this.ctx);
     this.ctx.save();
-    this.ctx.strokeStyle = '#E5C100';
-    this.ctx.lineWidth = 6;
-    const inset = this.ctx.lineWidth / 2;
     // Global wall-pass: gold border fades invisible->visible on a smooth 1s sine cycle.
     if (this.now < this.wallPassUntil) {
       this.ctx.globalAlpha = .5 + .5 * Math.sin((this.now / 1000) * Math.PI * 2);
     }
-    this.ctx.strokeRect(inset, inset, this.width - this.ctx.lineWidth, this.height - this.ctx.lineWidth);
+    this.strokeWalls(this.ctx);
     this.ctx.restore();
 
     this.drawBombs(this.ctx);
@@ -1354,7 +1371,7 @@ class Game {
       }
       this.ctx.restore();
     }
-
+    this.special.drawDarkness(this.ctx);
   }
 }
 

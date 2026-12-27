@@ -43,6 +43,8 @@ export class UI {
     }));
     this.enabledPowerups = Object.fromEntries(POWER_TYPES.map(type => [type.id, true]));
     this.enabledRounds = Object.fromEntries(SPECIAL_ROUNDS.map(type => [type.id, true]));
+    this.roundsEnabled = true; // the switch for all special rounds
+    try { this.roundsEnabled = localStorage.getItem('curve-fieber-rounds') !== 'off'; } catch { /* private mode */ }
     this.soundEnabled = true;
     this.musicChoice = null; // on or off once someone chose, otherwise the game decides
     try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
@@ -121,7 +123,19 @@ export class UI {
       });
       powerList.appendChild(button);
     });
+    const roundSwitch = document.querySelector('#rounds-switch');
     const roundList = document.querySelector('#round-toggle-list');
+    const showRounds = () => {
+      this.showOption(roundSwitch, this.roundsEnabled);
+      roundSwitch.setAttribute('aria-checked', this.roundsEnabled);
+      roundList.classList.toggle('hidden', !this.roundsEnabled);
+    };
+    roundSwitch.onclick = () => {
+      this.roundsEnabled = !this.roundsEnabled;
+      try { localStorage.setItem('curve-fieber-rounds', this.roundsEnabled ? 'on' : 'off'); } catch { /* private mode */ }
+      showRounds();
+    };
+    showRounds();
     roundList.innerHTML = '';
     SPECIAL_ROUNDS.forEach(type => {
       const button = document.createElement('button');

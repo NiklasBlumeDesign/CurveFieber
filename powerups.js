@@ -63,8 +63,9 @@ export class PowerUpSystem {
     for (let i = 0; i < count; i++) {
       let x, y;
       for (let attempt = 0; attempt < 30; attempt++) {
-        x = 55 + Math.random() * (this.game.width - 110);
-        y = 55 + Math.random() * (this.game.height - 110);
+        const margin = this.game.wallInner + 49;
+        x = margin + Math.random() * (this.game.width - margin * 2);
+        y = margin + Math.random() * (this.game.height - margin * 2);
         if (this.items.every(item => Math.hypot(item.x - x, item.y - y) > 90)) break;
       }
       this.items.push({ x, y, type: types[Math.floor(Math.random() * types.length)], born: this.game.now });

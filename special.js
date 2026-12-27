@@ -4,10 +4,24 @@ import { isTouchDevice } from './touch.js';
 // To add one, add an entry here. The host picks it and guests learn its number and how
 // long it has been running, so whatever it does must follow from that time alone, or
 // happen in the host's game (ask `game.special.running('its id')`).
-//   shake(t): { x, y } in shares of the arena, angle in degrees and strength 0..1,
-//             at t seconds into the round
+// All of these are optional, and t is the number of seconds into the round:
+//   shake(t): { x, y } in shares of the arena, angle in degrees and strength 0..1
+//   turn(t):  how far the arena is turned, in degrees
+//   inset(t): how far the walls have moved inwards, in px
+//   pace(t):  how much faster than usual everyone is
+//   light:    radius around one's own head beyond which everything is dark, in px
+//   trouble:  how much it bothers the bots, 0..1 (a shake does so by itself)
+//   fits(game): whether the round can be played at all
 export const SPECIAL_ROUNDS = [
-  { id: 'earthquake', name: 'EARTHQUAKE', label: 'Earthquake', hint: 'Hold on tight!', icon: './textures/round_earthquake_a.png', shake: earthquake }
+  { id: 'earthquake', name: 'EARTHQUAKE', label: 'Earthquake', hint: 'Hold on tight!', icon: './textures/round_earthquake_a.png', shake: earthquake },
+  {
+    // Only works if nobody else looks at the same screen.
+    id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160, trouble: .5,
+    fits: game => game.players.filter(player => !player.bot && !player.remote).length < 2
+  },
+  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => Math.max(0, Math.min(330, (t - 4) * 9)) },
+  { id: 'carousel', name: 'CAROUSEL', label: 'Carousel', hint: 'Round and round we go!', icon: './textures/round_carousel_a.png', turn: t => t < 4 ? 2.75 * t * t : 22 * (t - 2), trouble: .3 },
+  { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) }
 ];
 
 // Tremors with quiet moments in between. They get stronger and longer.
@@ -42,7 +56,8 @@ export class SpecialRounds {
     this.normalRounds = 0;    // since the last special one
     this.lastType = null;
     this.burst = null;
-    this.strength = 0;
+    this.trouble = 0;         // how much the bots are bothered right now
+    this.moveWalls(0);
   }
 
   // Chooses what the coming round is. Never the first one, never two in a row.
@@ -50,7 +65,8 @@ export class SpecialRounds {
     this.type = null;
     this.phase = 'soon';
     this.burst = null;
-    const choices = SPECIAL_ROUNDS.filter(type => this.game.ui.enabledRounds[type.id]);
+    this.moveWalls(0);
+    const choices = SPECIAL_ROUNDS.filter(type => this.game.ui.roundsEnabled && this.game.ui.enabledRounds[type.id] && (!type.fits || type.fits(this.game)));
     if (choices.length && this.normalRounds >= 1 && (this.normalRounds >= 4 || Math.random() < .4)) {
       const others = choices.filter(type => type !== this.lastType);
       const from = others.length ? others : choices;
@@ -88,10 +104,24 @@ export class SpecialRounds {
     }
     this.announce(this.phase === 'soon' ? this.type : null);
 
-    const shake = this.phase === 'on' && this.type?.shake ? this.type.shake((game.now - this.startedAt) / 1000) : null;
-    this.strength = shake?.strength || 0;
+    const time = (game.now - this.startedAt) / 1000;
+    const on = this.phase === 'on' ? this.type : null;
+    const shake = on?.shake?.(time);
+    this.trouble = shake?.strength || on?.trouble || 0;
+    const pace = on?.pace?.(time) || 1;
+    for (const player of game.players) player.pace = pace;
+    // Once the round is over, turned arenas and moved walls stay as they were.
+    const frozen = this.phase === 'over' && this.type;
+    if (!frozen) this.moveWalls(on?.inset?.(time) || 0);
     // Moving the finished picture costs a phone next to nothing.
-    const transform = shake ? `translate(${(shake.x * 100).toFixed(2)}%, ${(shake.y * 100).toFixed(2)}%) rotate(${shake.angle.toFixed(2)}deg)` : '';
+    let transform = '';
+    if (on?.turn) {
+      const angle = on.turn(time) % 360;
+      const rad = angle * Math.PI / 180;
+      // Just small enough for the corners to stay inside.
+      transform = `rotate(${angle.toFixed(2)}deg) scale(${(1 / (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad)))).toFixed(4)})`;
+    } else if (frozen?.turn) transform = this.transform;
+    else if (shake) transform = `translate(${(shake.x * 100).toFixed(2)}%, ${(shake.y * 100).toFixed(2)}%) rotate(${shake.angle.toFixed(2)}deg)`;
     if (transform !== this.transform) {
       this.transform = transform;
       game.canvas.style.transform = transform;
@@ -101,6 +131,60 @@ export class SpecialRounds {
       if (game.ui.soundEnabled) game.audio.rumble(shake.length);
       if (isTouchDevice()) navigator.vibrate?.([60, 50, 60, 50, 90, 50, 90, 50, 120, 50, 120, 50, 90, 50, 60]);
     }
+  }
+
+  moveWalls(inset) {
+    const { game } = this;
+    if (inset === this.inset) return;
+    this.inset = inset;
+    game.wallInner = game.border + 3 + inset;
+    if (!inset || game.mode === 'client') return;
+    // The walls push along what lies in their way.
+    const push = (thing, room) => {
+      const lo = game.wallInner + room;
+      thing.x = Math.max(lo, Math.min(game.width - lo, thing.x));
+      thing.y = Math.max(lo, Math.min(game.height - lo, thing.y));
+    };
+    for (const item of game.powerups.items) push(item, 28);
+    for (const gate of game.portals?.gates || []) push(gate, 62);
+  }
+
+  // Everything beyond the walls is dimmed, or beyond the light in a blackout.
+  // Solid areas are plain rectangles: a gradient over the whole arena would be slow.
+  drawBeyondWalls(ctx) {
+    if (!this.inset) return;
+    ctx.fillStyle = 'rgba(0, 0, 0, .78)';
+    this.fillAround(ctx, this.inset, this.inset, this.game.width - this.inset * 2);
+  }
+
+  fillAround(ctx, x, y, size) {
+    const { width, height } = this.game;
+    ctx.fillRect(0, 0, width, y);
+    ctx.fillRect(0, y + size, width, height - y - size);
+    ctx.fillRect(0, y, x, size);
+    ctx.fillRect(x + size, y, width - x - size, size);
+  }
+
+  drawDarkness(ctx) {
+    const radius = this.phase === 'on' && this.type?.light;
+    if (!radius) return;
+    const { game } = this;
+    const own = game.players.filter(player => !player.bot && !player.remote);
+    if (own.length !== 1 || !own[0].alive) return; // whoever is out may watch
+    const { x, y } = own[0];
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (game.now - this.startedAt) / 1200);
+    ctx.fillStyle = '#000';
+    this.fillAround(ctx, x - radius + 1, y - radius + 1, radius * 2 - 2); // overlapping, or the seams show
+    const light = ctx.createRadialGradient(x, y, radius * .55, x, y, radius);
+    light.addColorStop(0, 'rgba(0, 0, 0, 0)');
+    light.addColorStop(1, '#000');
+    ctx.fillStyle = light;
+    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    // A hint of the walls, to know where one is.
+    ctx.globalAlpha *= .3;
+    game.strokeWalls(ctx);
+    ctx.restore();
   }
 
   announce(type) {

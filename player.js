@@ -49,6 +49,7 @@ export class Player {
     this.drift = 0;
     this.lure = null;
     this.wanted = false;
+    this.pace = 1; // rises for everyone in a turbo round
     this.wantedSince = null; // when this screen first showed the crosshairs
     this.resetTick++;
   }
@@ -63,6 +64,7 @@ export class Player {
     let speed = this.baseSpeed;
     if (this.has('speedMult')) speed *= 2;
     if (this.has('slowMult')) speed *= .5;
+    speed *= this.pace;
     return speed;
   }
   thickness() {
@@ -84,6 +86,7 @@ export class Player {
     let rate = this.baseTurn;
     // Fast power-up: sharper cornering so the doubled speed keeps a manageable turn.
     if (this.has('speedMult')) rate *= 1.2;
+    rate *= Math.sqrt(this.pace);
     return rate;
   }
   has(name) {

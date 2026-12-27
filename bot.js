@@ -54,12 +54,12 @@ export class BotBrain {
     if (state.replanIn <= 0 && this.plannedAt !== this.game.now) {
       this.plannedAt = this.game.now;
       state.replanIn = this.game.frameTime > 21 ? REPLAN * 1.7 : REPLAN; // spare a phone that cannot keep up
-      state.replanIn *= 1 + 1.5 * this.game.special.strength; // an earthquake troubles bots as well
+      state.replanIn *= 1 + 1.5 * this.game.special.trouble; // what makes a round hard troubles bots as well
       this.refreshMap(now);
       state.plan = this.plan(player, state, now);
       state.time = 0;
     }
-    let turn = state.plan ? this.actionAt(state.plan, state.time - .1 * this.game.special.strength) : 0;
+    let turn = state.plan ? this.actionAt(state.plan, state.time - .1 * this.game.special.trouble) : 0;
     if (state.plan && player.cornerAngle()) {
       // Every press turns by the whole corner at once, so press once per decision.
       const decision = this.decisionAt(state.plan, state.time);
@@ -257,6 +257,7 @@ export class BotBrain {
     let speed = self.player.baseSpeed;
     if (self.fast > t) speed *= 2;
     if (self.slow > t) speed *= .5;
+    speed *= self.player.pace;
     return speed;
   }
 
@@ -274,7 +275,7 @@ export class BotBrain {
       const t = child.t += SIM_STEP;
       const speed = this.speedAt(self, t);
       // Half of the turn before and half after moving follows the real arc closely.
-      const bend = self.sharp <= t && self.noSteer <= t ? turn * self.player.baseTurn * (self.fast > t ? 1.2 : 1) * SIM_STEP / 2 : 0;
+      const bend = self.sharp <= t && self.noSteer <= t ? turn * self.player.baseTurn * (self.fast > t ? 1.2 : 1) * Math.sqrt(self.player.pace) * SIM_STEP / 2 : 0;
       child.angle += bend;
       let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
       let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
@@ -291,10 +292,10 @@ export class BotBrain {
       let radius = self.player.baseRadius;
       if (self.fat > t) radius *= 2;
       if (self.slim > t) radius *= .5;
-      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius;
+      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius - (game.special.inset ? 9 * t : 0); // walls that close in
       if (self.throughWalls > t) {
-        x = (x + game.width) % game.width;
-        y = (y + game.height) % game.height;
+        x = game.wrap(x);
+        y = game.wrap(y);
       } else if (edge < 1) {
         child.dead = true;
         return child;
