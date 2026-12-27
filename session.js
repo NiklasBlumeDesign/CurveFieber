@@ -35,7 +35,8 @@ export class HostSession {
     this.count = 0;             // numbers the messages: guests skip overtaken ones
     this.lastPublish = 0;
     this.lastResync = 0;
-    this.songBegan = performance.now();
+    this.isHost = true;
+    this.songBegan = null;      // not yet
     transport.onData = (id, data) => this.receive(id, data);
     transport.onLeave = id => this.guestLeft(id);
     this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
@@ -150,7 +151,6 @@ export class HostSession {
     }));
     if (this.game.ui.teams && configs.length !== TEAM_PLAYERS) return TEAM_ERROR;
     if (configs.length < 2) return 'You need a second player. Wait for a friend or add a bot.';
-    this.songBegan = performance.now() + 400; // enough for everyone to hear about it
     this.game.startMatch(configs, this.game.ui.enabledPowerups);
     return '';
   }
@@ -249,7 +249,8 @@ export class HostSession {
         return guest ? [guest.clock, tenths(performance.now() - guest.clockAt), guest.ping] : 0;
       }),
       no: tenths(performance.now()), // for comparing clocks
-      so: game.ui.song.id,
+      so: game.music.song.id,
+      nx: game.ui.song.id, // plays in the match
       mu: this.songBegan === null ? null : Math.round(this.songBegan) // null: not yet
     };
     if (!lobby) this.addMatchState(message);
@@ -343,6 +344,7 @@ export class ClientSession {
     this.ping = 0;              // ms to the host and back
     this.pings = [];
     this.clocks = [];           // recent comparisons with the host's clock
+    this.isHost = false;
     this.songBegan = null;      // on the host's clock
     transport.onData = (id, data) => this.receive(data);
     this.timer = setInterval(() => { if (this.game.mode === 'lobby') this.publish(); }, 1000);
@@ -412,11 +414,12 @@ export class ClientSession {
 
   hearSong(data) {
     this.songBegan = data.mu === null ? null : number(data.mu);
-    const song = songById(data.so);
+    this.game.music.choose(songById(data.so));
+    const song = songById(data.nx);
     if (song === this.song) return;
     this.song = song;
     this.game.showSong(song);
-    if (this.game.ui.musicChoice !== 'off') this.game.music.load().catch(() => {}); // ready when it is needed
+    if (this.game.ui.musicChoice !== 'off') this.game.music.download(song).catch(() => {}); // ready when it is needed
   }
 
   // When the music began, on this phone's clock. The fastest messages are the ones
@@ -587,7 +590,7 @@ export class ClientSession {
     this.shown = { state: this.state, at: this.stateAt };
     game.wallPassUntil = this.state.wp ? game.now + 1000 : 0;
     this.showMessage();
-    if (!game.paused && game.holes.pullPieces(this.trails.pieces.values(), now)) game.trailCanvasDirty = true;
+    if (this.state.go && game.holes.pullPieces(this.trails.pieces.values(), now)) game.trailCanvasDirty = true;
     else if (this.repaint && now - (this.lastRepaint || 0) > 60) game.trailCanvasDirty = true;
   }
 

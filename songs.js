@@ -71,4 +71,6 @@ export const SONGS = [
   }
 ];
 
+export const LOBBY_SONG = SONGS[0];
+
 export const songById = id => SONGS.find(song => song.id === id) || SONGS[0];

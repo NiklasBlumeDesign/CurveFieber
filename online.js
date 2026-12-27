@@ -136,8 +136,6 @@ export class Online {
     this.showInvite();
     this.keepAwake();
     this.game.showSong(session.song || this.game.ui.song);
-    // Guests learn from the host which song to load.
-    if (host && this.game.ui.musicChoice !== 'off') this.game.music.load().catch(() => {}); // ready when the match starts
   }
 
   leave() {

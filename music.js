@@ -2,7 +2,7 @@
 // costs a phone next to nothing. A song starts with its intro; from its end it jumps
 // back to where its loop begins. The files were cut for this, see songs.js.
 
-import { SONGS } from './songs.js';
+import { LOBBY_SONG } from './songs.js';
 
 const RATE = 32000;             // decoded at less than the usual 48000 to save memory
 
@@ -21,12 +21,13 @@ export class Music {
   constructor(audio, startedAt) {
     this.audio = audio;
     this.startedAt = startedAt;
-    this.song = SONGS[0];
+    this.song = LOBBY_SONG;
+    this.files = new Map(); // downloaded songs, not decoded
     this.wanted = false;
     this.delays = [];
   }
 
-  // Changes the song. Only one is kept, because a decoded song takes a lot of memory.
+  // Changes the song. Only one is kept decoded, because a decoded song takes a lot of memory.
   choose(song) {
     if (song === this.song) return;
     this.song = song;
@@ -48,9 +49,22 @@ export class Music {
   }
 
   async decode(song) {
-    const response = await fetch(song.file);
-    if (!response.ok) throw new Error('no music');
-    return new OfflineAudioContext(2, 1, RATE).decodeAudioData(await response.arrayBuffer());
+    const file = await this.download(song);
+    return new OfflineAudioContext(2, 1, RATE).decodeAudioData(file.slice(0)); // decoding uses it up
+  }
+
+  // Fetches a song that is needed soon. The lobby's and one more are kept.
+  download(song) {
+    if (!this.files.has(song)) {
+      for (const other of this.files.keys()) if (other !== LOBBY_SONG) this.files.delete(other);
+      const file = fetch(song.file).then(response => {
+        if (!response.ok) throw new Error('no music');
+        return response.arrayBuffer();
+      });
+      this.files.set(song, file);
+      file.catch(() => { if (this.files.get(song) === file) this.files.delete(song); });
+    }
+    return this.files.get(song);
   }
 
   // How many seconds later than usual the song begins in this buffer.

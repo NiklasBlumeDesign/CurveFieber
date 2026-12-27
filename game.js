@@ -3,6 +3,7 @@ import { CollisionWorld } from './collision.js';
 import { PowerUpSystem } from './powerups.js';
 import { AudioManager } from './audio.js';
 import { Music } from './music.js';
+import { LOBBY_SONG } from './songs.js';
 import { UI } from './ui.js';
 import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
@@ -51,7 +52,7 @@ class Game {
     this.world = new CollisionWorld(24);
     this.audio = new AudioManager();
     this.music = new Music(this.audio, () => (this.net ? this.net.songStart() : this.songStart));
-    this.songStart = 0;       // when the music began, for play on one device
+    this.songStart = null;    // when the music began, for play on one device
     this.bots = new BotBrain(this);
     this.powerups = new PowerUpSystem(this);
     this.ui = new UI((configs, enabled) => this.startMatch(configs, enabled));
@@ -166,34 +167,53 @@ class Game {
     else this.endMatchToLobby();
   }
 
-  // Music plays during matches, unless someone turned it off on this phone.
+  // Music plays in the lobby and during matches, unless someone turned it off on this
+  // phone. The lobby has its own song, matches have the chosen one.
   updateMusic() {
+    const { screen } = this.ui;
     const on = this.ui.musicChoice !== 'off';
-    this.ui.showOption(document.querySelector('#music-toggle'), on);
-    this.music.play(on && this.ui.screen === 'game-screen' && !document.hidden);
+    this.ui.showMusic(on);
+    const plays = screen !== 'home';
+    if (!plays) {
+      this.music.choose(LOBBY_SONG);
+      this.songStart = null; // begins anew next time
+    } else if (this.net?.isHost !== false) { // guests hear from the host what plays
+      this.playSong(screen === 'game-screen' ? this.ui.song : LOBBY_SONG);
+    }
+    this.music.play(on && plays && !document.hidden);
+    if (on && plays && this.net?.isHost !== false) this.music.download(this.ui.song).catch(() => {}); // ready when the match starts
   }
 
-  // The host chooses the song for everyone in the room. It starts from its beginning, as
-  // soon as this phone has loaded it.
-  async changeSong() {
-    const { song } = this.ui;
-    this.showSong(song);
+  // The host chooses the song for everyone in the room.
+  changeSong() {
+    this.showSong(this.ui.song);
+    this.updateMusic();
+  }
+
+  // Goes on if it is playing already. Otherwise it starts from its beginning, as soon as
+  // this phone has loaded it.
+  async playSong(song) {
+    const startedAt = () => (this.net ? this.net.songStart() : this.songStart);
+    if (song === this.music.song && startedAt() !== null) return;
+    this.music.choose(song);
     this.setSongStart(null);
     if (this.ui.musicChoice !== 'off') await this.music.load().catch(() => {});
-    const waiting = (this.net ? this.net.songStart() : this.songStart) === null;
-    if (waiting && song === this.music.song) this.setSongStart(performance.now() + 700); // enough for everyone to hear about it
+    if (startedAt() === null && song === this.music.song) this.setSongStart(performance.now() + 700); // enough for everyone to hear about it
   }
 
   setSongStart(time) {
-    if (this.net) this.net.songBegan = time;
-    else this.songStart = time;
+    if (this.net) {
+      this.net.songBegan = time;
+      this.net.publish(); // in the lobby the next message could take a second
+    } else {
+      this.songStart = time;
+    }
   }
 
   showSong(song) {
-    this.music.choose(song);
     const button = document.querySelector('#song-button');
     button.querySelector('b').textContent = song.name;
-    button.disabled = !!this.net && !this.online.host;
+    button.disabled = this.net?.isHost === false;
   }
 
   // Phones vibrate when anyone crashes. iPhones do not offer this to web pages.
@@ -238,7 +258,6 @@ class Game {
     }
     this.touch.layout(this.players.filter(p => !p.bot && !p.remote).map(p => ({ id: p.id, color: p.color })));
     this.targetScore = (this.players.length - 1) * 10;
-    this.songStart = performance.now() + 200;
     this.ui.showGame();
     this.mode = 'playing';
     this.special.reset();

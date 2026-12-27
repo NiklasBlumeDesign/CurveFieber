@@ -201,11 +201,13 @@ export class UI {
 
     document.querySelector('#play-button').onclick = () => this.onPlay(this.players, this.enabledPowerups);
 
-    document.querySelector('#music-toggle').onclick = event => {
-      this.musicChoice = event.currentTarget.classList.contains('off') ? 'on' : 'off';
-      try { localStorage.setItem('curve-fieber-music', this.musicChoice); } catch { /* private mode */ }
-      this.onMusic?.();
-    };
+    for (const button of document.querySelectorAll('#music-toggle, .music-switch')) {
+      button.onclick = () => {
+        this.musicChoice = this.musicChoice === 'off' ? 'on' : 'off';
+        try { localStorage.setItem('curve-fieber-music', this.musicChoice); } catch { /* private mode */ }
+        this.onMusic?.();
+      };
+    }
     const songButton = document.querySelector('#song-button');
     songButton.onclick = () => this.toggleSongList();
     document.addEventListener('pointerdown', event => {
@@ -248,6 +250,11 @@ export class UI {
       }
       list.append(box);
     });
+  }
+
+  showMusic(on) {
+    for (const button of document.querySelectorAll('#music-toggle, .music-switch')) this.showOption(button, on);
+    for (const button of document.querySelectorAll('.music-switch')) button.setAttribute('aria-checked', on);
   }
 
   // The songs to choose from, right below the button if there is room.

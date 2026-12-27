@@ -230,6 +230,7 @@ body {
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-left: auto; padding: 0; border: 0; background: none; color: #fff; font-size: 16px; cursor: pointer; }
 .switch i { width: 52px; height: 28px; border-radius: 14px; background: radial-gradient(circle at 38px 14px, #111 0 10px, transparent 11px) var(--gold); }
 .switch.off i { background: radial-gradient(circle at 14px 14px, #111 0 10px, transparent 11px) #666; }
+.music-switch span { color: var(--gold); font-size: 20px; }
 .switch b { min-width: 26px; text-align: left; text-transform: uppercase; }
 #round-toggle-list { margin-bottom: 18px; }
 #always-row { display: flex; align-items: center; margin: -4px 0 8px; color: #ccc; font-size: 15px; }
