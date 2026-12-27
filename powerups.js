@@ -33,6 +33,8 @@ export const POWER_TYPES = [
   { id: 'portals', roomy: true, name: 'Portals', border: '#3399ff', kind: 'global', symbol: '∞', icon: './textures/portals_blue_a.png' },
   // Ticks where it was picked up, then takes all lines and curves within its circle.
   { id: 'bomb', roomy: true, name: 'Bomb', border: '#3399ff', kind: 'global', symbol: '✹', icon: './textures/bomb_blue_a.png' },
+  // Opens somewhere, pulls curves and lines in, grows on them and finally bursts.
+  { id: 'black-hole', roomy: true, name: 'Black Hole', border: '#3399ff', kind: 'global', symbol: '●', icon: './textures/black_hole_blue_a.png' },
   // Marks the leader: a crash gives everyone else a point.
   { id: 'bounty', name: 'Bounty', border: '#3399ff', kind: 'global', symbol: '◎', icon: './textures/bounty_blue_a.png' },
   { id: 'random', name: 'Random', border: '#e5c100', kind: 'self', symbol: '?', icon: './textures/random_a.png' }
@@ -158,6 +160,7 @@ export class PowerUpSystem {
     if (type.id === 'time-travel') this.game.timeTravel(collector);
     if (type.id === 'portals') this.game.openPortals();
     if (type.id === 'bomb') this.game.dropBomb(collector);
+    if (type.id === 'black-hole') this.game.holes.open();
     if (type.id === 'bounty') this.game.placeBounty();
     if (type.id === 'switch') this.game.switchPlayers();
   }

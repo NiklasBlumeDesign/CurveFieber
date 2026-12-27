@@ -49,6 +49,36 @@ export class AudioManager {
     thump.start(start);
     thump.stop(start + duration);
   }
+  // A black hole opens: a rushing that swells and sinks for as long as it lasts.
+  hole() {
+    this.ensure();
+    const { ctx } = this;
+    const start = ctx.currentTime;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 3;
+    filter.frequency.setValueAtTime(1500, start);
+    filter.frequency.exponentialRampToValueAtTime(260, start + 7);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.exponentialRampToValueAtTime(.16, start + 1);
+    gain.gain.setValueAtTime(.16, start + 6.4);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + 7);
+    // Its own volume, so that it can be cut short.
+    this.rushing = ctx.createGain();
+    noise.connect(filter).connect(gain).connect(this.rushing).connect(ctx.destination);
+    noise.start(start);
+    noise.stop(start + 7);
+  }
+  endHole() { this.rushing?.gain.setTargetAtTime(0, this.ctx.currentTime, .1); }
+  // It collapses and throws everyone away.
+  burst() { this.tone(140, .5, 'triangle', .16); this.tone(520, .25, 'sine', .06); this.tone(1040, .35, 'sine', .035, .06); }
   // The low growl of an earthquake, trembling, for `duration` seconds.
   rumble(duration, strength = 1) {
     this.ensure();

@@ -19,7 +19,7 @@ const FINALISTS = 6;            // routes whose territory is worked out, the cos
 const ITEM_VALUE = {
   'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'diagonal-self': .4, 'eraser-self': 1.2,
   'magnet-self': 1.2, 'attract-self': 1, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
-  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, bounty: .4, random: .6
+  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, 'black-hole': .4, bounty: .4, random: .6
 };
 
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -213,6 +213,8 @@ export class BotBrain {
     // While someone's line is magnetic, keep well away from lines.
     self.lured = game.players.some(p => areFoes(p, player) && p.alive && p.has('attract'));
     this.lookAround(self);
+    self.holes = game.holes.list.filter(hole => self.sees(hole.x, hole.y));
+    self.gripped = self.holes.length > 0 && game.holes.grips(player);
     self.bombs = game.bombs.filter(bomb => self.sees(bomb.x, bomb.y)).map(bomb => ({ x: bomb.x, y: bomb.y, t: (bomb.at - now) / 1000 }));
     const others = game.players.filter(p => p !== player && p.alive && self.sees(p.x, p.y));
     const enemies = others.map(p => this.predictEnemy(p)); // whom I must not hit
@@ -337,6 +339,7 @@ export class BotBrain {
       // Half of the turn before and half after moving follows the real arc closely.
       const bend = self.sharp <= t && self.noSteer <= t ? turn * bendRate * (self.fast > t ? 1.2 : 1) : 0;
       child.angle += bend;
+      if (self.gripped) for (const hole of self.holes) child.angle += game.holes.turn(hole, child.x, child.y, child.angle, self.now + t * 1000) * bendRate * 2;
       let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
       let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
       child.angle += bend;
@@ -379,6 +382,16 @@ export class BotBrain {
           child.dead = true;
           return child;
         }
+      }
+      for (const hole of self.holes) {
+        const core = game.holes.core(hole, self.now + t * 1000);
+        if (!core) continue;
+        const distance = Math.hypot(hole.x - x, hole.y - y) - core - radius;
+        if (distance < 8 + t * 4) { // it may still grow
+          child.dead = true;
+          return child;
+        }
+        if (distance < 70) child.tight += (70 - distance) / 35 / (1 + t);
       }
       child.x = x;
       child.y = y;

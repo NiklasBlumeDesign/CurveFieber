@@ -8,6 +8,7 @@ import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
+import { BlackHoles } from './blackhole.js';
 import { areFoes, assignTeams, sidesOf, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
 
 const TIME_TRAVEL = 2000;     // ms
@@ -71,9 +72,10 @@ class Game {
     this.simNow = this.now;   // time of the physics step being computed
     this.net = null;          // HostSession or ClientSession while playing online
     this.portals = null;      // { until, gates: [{x, y}, {x, y}] }
+    this.holes = new BlackHoles(this);
     this.bombs = [];          // { x, y, at }: `at` is when it goes off
     this.effects = [];
-    this.sfxCount = { pickup: 0, crash: 0, win: 0, beep: 0, boom: 0 };
+    this.sfxCount = { pickup: 0, crash: 0, win: 0, beep: 0, boom: 0, hole: 0, burst: 0 };
     this.special = new SpecialRounds(this);
     this.touch = new TouchControls(this);
     this.online = new Online(this);
@@ -198,6 +200,7 @@ class Game {
     this.wallPassUntil = 0;
     this.portals = null;
     this.bombs = [];
+    this.holes.clear();
     this.effects = []; // short flashes: { x, y, color, at, size }
     this.players.forEach(p => {
       const position = this.findSpawn();
@@ -275,6 +278,7 @@ class Game {
     const active = this.players.filter(player => player.alive);
     this.switchPauseUntil = this.now + 1000;
     for (const bomb of this.bombs) bomb.at += 1000; // nobody can flee during the pause
+    this.holes.delay(1000);
     this.roundMessage.textContent = 'SWITCH!';
     this.roundMessage.style.color = '#66aaff';
 
@@ -407,6 +411,7 @@ class Game {
     if (this.roundMessage.textContent) this.roundMessage.textContent = '';
     this.powerups.update();
     this.explodeBombs();
+    this.holes.update();
 
     for (const player of this.players) {
       if (!player.alive) continue;
@@ -463,6 +468,7 @@ class Game {
       }
     }
     this.pullToMagneticLines(dt);
+    this.holes.pull(dt);
 
     // Eraser: everything inside the white circle around an active eraser's head
     // is removed from collision immediately (the picture follows once per frame in
@@ -653,7 +659,7 @@ class Game {
   openPortals() {
     const margin = this.wallInner + 104;
     const spot = () => ({ x: margin + Math.random() * (this.width - margin * 2), y: margin + Math.random() * (this.height - margin * 2) });
-    const room = gate => Math.min(...this.players.filter(p => p.alive).map(p => Math.hypot(p.x - gate.x, p.y - gate.y)));
+    const room = gate => Math.min(...[...this.players.filter(p => p.alive), ...this.holes.list].map(p => Math.hypot(p.x - gate.x, p.y - gate.y)));
     let best = null;
     for (let attempt = 0; attempt < 60; attempt++) {
       const gates = [spot(), spot()];
@@ -1086,6 +1092,7 @@ class Game {
   finishRound(survivors) {
     if (this.mode !== 'playing') return;
     this.bombs = [];
+    this.holes.clear();
     this.ui.updateScores(this.players);
 
     const sides = sidesOf(this.players);
@@ -1313,6 +1320,7 @@ class Game {
     this.strokeWalls(this.ctx);
     this.ctx.restore();
 
+    this.holes.draw(this.ctx);
     this.drawBombs(this.ctx);
     this.drawEffects(this.ctx);
 

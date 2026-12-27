@@ -282,12 +282,13 @@ export class HostSession {
       po: game.portals && game.now < game.portals.until
         ? [...game.portals.gates.flatMap(gate => [Math.round(gate.x), Math.round(gate.y)]), Math.round(game.portals.until - game.now)] : 0,
       bo: game.bombs.map(bomb => [Math.round(bomb.x), Math.round(bomb.y), Math.round(bomb.at - game.now)]),
+      bh: game.holes.state(),
       wa: game.players.findIndex(p => p.alive && p.wanted),
       ef: game.effects.filter(effect => game.now - effect.at < 500)
         .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at), effect.size]).slice(-6),
       sp: game.special.state(),
       sc: game.players.map(p => p.score),
-      fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win, game.sfxCount.beep, game.sfxCount.boom],
+      fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win, game.sfxCount.beep, game.sfxCount.boom, game.sfxCount.hole, game.sfxCount.burst],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
       cl: this.clearCount,
       ep: this.epoch,
@@ -460,10 +461,11 @@ export class ClientSession {
       .map(effect => ({ x: number(effect?.[0]), y: number(effect?.[1]), color: game.players[effect?.[2]]?.color || '#fff', at: game.now - number(effect?.[3]), size: number(effect?.[4]) || 48 }));
     game.bombs = (Array.isArray(data.bo) ? data.bo : [])
       .map(bomb => ({ x: number(bomb?.[0]), y: number(bomb?.[1]), at: game.now + number(bomb?.[2]) }));
+    game.holes.apply(data.bh);
     game.forward = Math.max(1, Math.min(5, number(data.ff)));
     game.special.apply(data.sp, this.stateAt);
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
-    ['pickup', 'crash', 'win', 'beep', 'boom'].forEach((name, i) => {
+    ['pickup', 'crash', 'win', 'beep', 'boom', 'hole', 'burst'].forEach((name, i) => {
       if (!this.sounds || !(fx[i] > this.sounds[i])) return;
       if (name === 'crash') game.buzz();
       if (game.ui.soundEnabled) game.audio[name]();

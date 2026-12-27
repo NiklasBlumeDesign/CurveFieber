@@ -188,6 +188,7 @@ export class SpecialRounds {
     if (!inset || game.mode === 'client') return;
     if (this.cramped) {
       game.portals = null;
+      game.holes.clear();
       game.powerups.items = game.powerups.items.filter(item => !item.type.roomy);
     }
     // The walls push along what lies in their way.
@@ -198,6 +199,7 @@ export class SpecialRounds {
     };
     for (const item of game.powerups.items) push(item, 28);
     for (const gate of game.portals?.gates || []) push(gate, 62);
+    for (const hole of game.holes.list) push(hole, 90);
   }
 
   // Everything beyond the walls is dimmed, or beyond the light in a blackout.

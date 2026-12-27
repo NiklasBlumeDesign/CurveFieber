@@ -199,6 +199,38 @@ export class CollisionWorld {
     }
   }
 
+  // A black hole: moves everything within `reach` of (x, y) towards it, by `step` px at
+  // the edge of its middle and less further out. Fresh line follows only gradually, so
+  // that it stays connected to its head.
+  pullIn(x, y, core, reach, step, now) {
+    const moved = (px, py, grip) => {
+      const dx = x - px;
+      const dy = y - py;
+      const distance = Math.sqrt(dx * dx + dy * dy);
+      if (distance >= reach || distance < 1) return [px, py];
+      const near = Math.min(1, (reach - distance) / (reach - core));
+      const share = Math.min(1, step * grip * near * Math.sqrt(near) / distance);
+      return [px + dx * share, py + dy * share];
+    };
+    const cell = value => Math.floor(value / this.cellSize);
+    for (const s of this.segmentsWithin(x, y, reach)) {
+      const grip = Math.max(0, Math.min(1, (now - s.drawn - 150) / 700));
+      if (!grip) continue;
+      const [ax, ay] = moved(s.ax, s.ay, grip);
+      const [bx, by] = moved(s.bx, s.by, grip);
+      const stays = cell(ax) === cell(s.ax) && cell(ay) === cell(s.ay) && cell(bx) === cell(s.bx) && cell(by) === cell(s.by);
+      s.ax = ax;
+      s.ay = ay;
+      s.bx = bx;
+      s.by = by;
+      if (stays) this.touch(s);
+      else this.rebucketSegment(s);
+      if (Math.hypot(bx - ax, by - ay) > Math.max(8, s.naturalLen * 10)) this.splitOverlongSegment(s);
+    }
+    this.changed = true;
+    this.pendingRepaints.push({ x, y, R: reach + 12 });
+  }
+
   // Eraser power-up: delete every segment whose line passes within `radius` of
   // (x, y), returning removed segments so the caller can clear their pixels.
   removeNear(x, y, radius) {
