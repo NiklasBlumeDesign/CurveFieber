@@ -1,0 +1,417 @@
+// Bots look for a route the way a good player does: try many steering sequences
+// against the real trails, drop those that crash, and among the rest prefer the
+// one that keeps the most room to itself. Personality only shifts the taste
+// between routes that survive.
+
+const FINE = 4;                 // px per cell of the clearance map
+const COARSE = 16;              // px per cell of the territory map
+const REPLAN = .1;              // seconds
+const SIM_STEP = .05;
+const HOLDS = [.15, .2, .3, .4, .5, .6, .8, 1]; // seconds per steering decision, nearest first
+const HORIZON = HOLDS.reduce((a, b) => a + b, 0);
+const WIDTH = 16;               // routes kept after each decision
+const SQRT2 = Math.SQRT2;
+
+// How much each power-up is worth collecting.
+const ITEM_VALUE = {
+  'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'eraser-self': 1.2,
+  'magnet-self': 1.2, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
+  'sharp-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, random: .6
+};
+
+const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
+
+export class BotBrain {
+  constructor(game) {
+    this.game = game;
+    this.states = new Map();
+    this.fineSize = Math.ceil(game.width / FINE);
+    this.clearance = new Float32Array(this.fineSize ** 2);
+    this.mapAt = -Infinity;
+    this.size = Math.ceil(game.width / COARSE);
+    this.open = new Uint8Array(this.size ** 2);
+    this.enemyTime = new Float32Array(this.size ** 2);
+    this.ownTime = new Float32Array(this.size ** 2);
+    this.passTime = new Float32Array(this.size ** 2);
+    this.queue = new Int32Array(this.size ** 2);
+  }
+
+  // Sets leftPressed / rightPressed of a bot for one physics step.
+  steer(player, dt) {
+    const now = this.game.simNow;
+    let state = this.states.get(player.id);
+    if (!state || state.round !== player.resetTick) {
+      state = { round: player.resetTick, replanIn: Math.random() * REPLAN, plan: null, time: 0, pressed: 0 };
+      this.states.set(player.id, state);
+    }
+    state.replanIn -= dt;
+    state.time += dt;
+    if (!state.plan || state.replanIn <= 0) {
+      state.replanIn = REPLAN;
+      this.refreshMap(now);
+      state.plan = this.plan(player, state, now);
+      state.time = 0;
+    }
+    let turn = this.actionAt(state.plan, state.time);
+    if (player.has('sharp')) {
+      // Every press turns by 90 degrees at once, so press once per decision.
+      const decision = this.decisionAt(state.plan, state.time);
+      if (decision.index === 0 && state.plan.sharpDone) turn = 0;
+      if (decision.index === 0 && turn) state.plan.sharpDone = state.time > dt * 2;
+    }
+    if (player.has('reverse')) turn = -turn;
+    player.leftPressed = turn < 0;
+    player.rightPressed = turn > 0;
+  }
+
+  decisionAt(plan, time) {
+    let end = 0;
+    for (let index = 0; index < plan.turns.length; index++) {
+      end += plan.holds[index];
+      if (time < end) return { index, turn: plan.turns[index] };
+    }
+    return { index: plan.turns.length, turn: 0 };
+  }
+
+  actionAt(plan, time) { return this.decisionAt(plan, time).turn; }
+
+  // Distance from every map cell to the nearest trail, shared by all bots.
+  refreshMap(now) {
+    if (now - this.mapAt < 45 && now >= this.mapAt) return;
+    this.mapAt = now;
+    const n = this.fineSize;
+    const map = this.clearance.fill(999);
+    for (const bucket of this.game.world.grid.values()) {
+      for (const s of bucket) {
+        const cx = (s.ax + s.bx) / 2;
+        const cy = (s.ay + s.by) / 2;
+        const gx = cx / FINE | 0;
+        const gy = cy / FINE | 0;
+        if (gx < 0 || gy < 0 || gx >= n || gy >= n) continue;
+        const d = Math.hypot(cx - (gx + .5) * FINE, cy - (gy + .5) * FINE) - s.radius;
+        const at = gy * n + gx;
+        if (d < map[at]) map[at] = d;
+      }
+    }
+    const diagonal = FINE * SQRT2;
+    for (let y = 0, at = 0; y < n; y++) {
+      for (let x = 0; x < n; x++, at++) {
+        let d = map[at];
+        if (x && map[at - 1] + FINE < d) d = map[at - 1] + FINE;
+        if (y) {
+          if (map[at - n] + FINE < d) d = map[at - n] + FINE;
+          if (x && map[at - n - 1] + diagonal < d) d = map[at - n - 1] + diagonal;
+          if (x < n - 1 && map[at - n + 1] + diagonal < d) d = map[at - n + 1] + diagonal;
+        }
+        map[at] = d;
+      }
+    }
+    for (let y = n - 1, at = n * n - 1; y >= 0; y--) {
+      for (let x = n - 1; x >= 0; x--, at--) {
+        let d = map[at];
+        if (x < n - 1 && map[at + 1] + FINE < d) d = map[at + 1] + FINE;
+        if (y < n - 1) {
+          if (map[at + n] + FINE < d) d = map[at + n] + FINE;
+          if (x < n - 1 && map[at + n + 1] + diagonal < d) d = map[at + n + 1] + diagonal;
+          if (x && map[at + n - 1] + diagonal < d) d = map[at + n - 1] + diagonal;
+        }
+        map[at] = d;
+      }
+    }
+    // Cells of the territory map that a head fits through.
+    const wall = this.game.wallInner;
+    for (let y = 0, at = 0; y < this.size; y++) {
+      for (let x = 0; x < this.size; x++, at++) {
+        const px = (x + .5) * COARSE;
+        const py = (y + .5) * COARSE;
+        const edge = Math.min(px, py, this.game.width - px, this.game.height - py) - wall;
+        this.open[at] = edge > 5 && this.clearanceAt(px, py) > 6 ? 1 : 0;
+      }
+    }
+  }
+
+  clearanceAt(x, y) {
+    const gx = Math.max(0, Math.min(this.fineSize - 1, x / FINE | 0));
+    const gy = Math.max(0, Math.min(this.fineSize - 1, y / FINE | 0));
+    return this.clearance[gy * this.fineSize + gx];
+  }
+
+  plan(player, state, now) {
+    const { game } = this;
+    const traits = player.personality || {};
+    const left = key => Math.max(0, ((player.status[key] || 0) - now) / 1000); // seconds an effect still lasts
+    const self = {
+      player, now,
+      noSteer: left('nosteer'), sharp: left('sharp'), fast: left('speedMult'), slow: left('slowMult'),
+      fat: left('thicknessMult'), slim: left('slim'),
+      // Effects that make trails or walls harmless; stop relying on them a little early.
+      throughTrails: Math.max(left('ghost'), left('eraser'), left('magnet')) - .15,
+      throughWalls: Math.max(left('ghost'), left('wallpass'), (game.wallPassUntil - now) / 1000) - .15
+    };
+    self.throughTrails = Math.max(self.throughTrails, left('ghost') - .05);
+    const enemies = game.players.filter(p => p !== player && p.alive).map(p => this.predictEnemy(p));
+    const items = this.wantedItems(player, traits.powerups ?? .5);
+
+    const start = {
+      x: player.x, y: player.y, angle: player.angle, t: 0, turns: [], holds: [], path: [],
+      clear: 0, steps: 0, item: 0, taken: null, tight: 0
+    };
+    const carried = this.continuePlan(state, start, self, enemies, items);
+    let routes = [start];
+    let longest = start;
+    for (let depth = 0; depth < HOLDS.length; depth++) {
+      const next = [];
+      for (const route of routes) {
+        for (const turn of depth === 0 && self.noSteer > HOLDS[0] ? [0] : [0, -1, 1]) {
+          const child = this.extend(route, turn, HOLDS[depth], self, enemies, items);
+          if (child.dead) {
+            if (child.t > longest.t) longest = child;
+          } else {
+            next.push(child);
+          }
+        }
+      }
+      if (!next.length) break;
+      routes = this.select(next, state);
+      longest = routes[0];
+    }
+    // The rest of the previous plan is always worth a look: decisions there do not
+    // line up with the ones tried above, which matters in narrow places.
+    if (longest.t < HORIZON - .01) {
+      const safe = carried.filter(route => !route.dead);
+      if (!safe.length) return this.asPlan(carried.reduce((a, b) => (b.t > a.t + .1 ? b : a), longest));
+      routes = safe;
+    } else {
+      routes.push(...carried.filter(route => !route.dead));
+    }
+
+    // Territory: how much of the arena can I reach before anyone else?
+    const aggression = traits.aggression ?? .5;
+    const baseEnemy = enemies.length ? this.spread(this.enemyTime, enemies, null) : null;
+    let best = null;
+    for (const route of routes) {
+      let score = this.preference(route, state) + route.item * 260;
+      // Taste, only strong enough to decide between similar routes: loops or straight lines.
+      const curved = route.turns.reduce((sum, turn, i) => sum + (turn ? route.holds[i] : 0), 0) / HORIZON;
+      score += curved * ((traits.creativity ?? .5) - (traits.unpredictability ?? .5)) * 25;
+      for (const at of route.cells = this.cellsOf(route)) this.passTime[at.cell] = Math.min(this.passTime[at.cell] || Infinity, at.t);
+      let enemyRoom = 0;
+      if (baseEnemy) {
+        // My new trail stands in the others' way as well.
+        enemyRoom = this.spread(this.enemyTime, enemies, this.passTime).room;
+      }
+      const own = this.spread(this.ownTime, [{ x: route.x, y: route.y, speed: this.speedAt(self, route.t), t: route.t }], this.passTime, true, baseEnemy && this.enemyTime);
+      for (const at of route.cells) this.passTime[at.cell] = 0;
+      score += Math.min(own.room, 900) * .5 + Math.sqrt(own.room) * 14;
+      if (baseEnemy) score += own.first * (.35 + aggression * .3) - enemyRoom * (.05 + aggression * .25);
+      if (own.room < 40 && self.throughTrails < route.t) score -= (40 - own.room) * 25; // dead end
+      score += this.itemPull(route, items);
+      if (!best || score > best.score) best = { route, score, room: own.room };
+    }
+    const plan = this.asPlan(best.route); plan.room = best.room; return plan;
+  }
+
+  continuePlan(state, start, self, enemies, items) {
+    if (!state.plan) return [];
+    let route = start;
+    let end = 0;
+    for (let i = 0; i < state.plan.turns.length && !route.dead; i++) {
+      end += state.plan.holds[i];
+      const hold = Math.round((end - Math.max(state.time, end - state.plan.holds[i])) / SIM_STEP) * SIM_STEP;
+      if (hold > 0) route = this.extend(route, state.plan.turns[i], hold, self, enemies, items);
+    }
+    const rest = Math.round((HORIZON - route.t) / SIM_STEP) * SIM_STEP;
+    if (route.dead || rest <= 0) return [route];
+    return [0, -1, 1].map(turn => this.extend(route, turn, rest, self, enemies, items));
+  }
+
+  asPlan(route) {
+    return { turns: route.turns.length ? route.turns : [0], holds: route.holds.length ? route.holds : [1], sharpDone: false };
+  }
+
+  speedAt(self, t) {
+    let speed = self.player.baseSpeed;
+    if (self.fast > t) speed *= 2;
+    if (self.slow > t) speed *= .5;
+    return speed;
+  }
+
+  // Drives one more decision. Uses the same rules as the game itself.
+  extend(route, turn, hold, self, enemies, items) {
+    const { game } = this;
+    const child = {
+      x: route.x, y: route.y, angle: route.angle, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
+      path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, dead: false
+    };
+    if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * Math.PI / 2;
+    const immune = game.world.immuneMs / 1000;
+    const steps = Math.round(hold / SIM_STEP);
+    for (let i = 0; i < steps; i++) {
+      const t = child.t += SIM_STEP;
+      const speed = this.speedAt(self, t);
+      // Half of the turn before and half after moving follows the real arc closely.
+      const bend = self.sharp <= t && self.noSteer <= t ? turn * self.player.baseTurn * (self.fast > t ? 1.2 : 1) * SIM_STEP / 2 : 0;
+      child.angle += bend;
+      let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
+      let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
+      child.angle += bend;
+      let radius = self.player.baseRadius;
+      if (self.fat > t) radius *= 2;
+      if (self.slim > t) radius *= .5;
+      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius;
+      if (self.throughWalls > t) {
+        x = (x + game.width) % game.width;
+        y = (y + game.height) % game.height;
+      } else if (edge < 1) {
+        child.dead = true;
+        return child;
+      }
+      let gap = Math.min(60, self.throughWalls > t ? 60 : edge);
+      if (self.throughTrails <= t) {
+        const clear = this.clearanceAt(x, y) - radius;
+        if (clear < 9 && game.world.collides(self.player, x, y, radius + 1, self.now + t * 1000)) child.dead = true;
+        if (clear < gap) gap = Math.max(0, clear);
+        // My own line from this very route.
+        const reach = (radius * 2 + 1) ** 2;
+        for (let p = 0; !child.dead && p < child.path.length && child.path[p].t < t - immune; p++) {
+          if ((child.path[p].x - x) ** 2 + (child.path[p].y - y) ** 2 < reach) child.dead = true;
+        }
+        for (const enemy of enemies) {
+          if (child.dead) break;
+          for (const point of enemy.path) {
+            if (point.t > t + .1) break;
+            const d = (point.x - x) ** 2 + (point.y - y) ** 2;
+            if (d < (radius + enemy.radius + 3) ** 2) { child.dead = true; break; }
+          }
+        }
+        if (child.dead) return child;
+      }
+      child.x = x;
+      child.y = y;
+      child.path.push({ x, y, t });
+      child.clear += Math.min(gap, 40);
+      if (gap < 7) child.tight += (7 - gap) / (1 + t);
+      child.steps++;
+      for (const item of items) {
+        if (child.taken?.includes(item)) continue;
+        if (Math.hypot(item.x - x, item.y - y) < radius + 22) {
+          child.taken = [...(child.taken || []), item];
+          child.item += item.value * (1 - t * .15);
+        }
+      }
+    }
+    return child;
+  }
+
+  preference(route, state) {
+    let score = route.clear / Math.max(1, route.steps) * 6 - route.tight * 9;
+    // Stay with the current decision unless something better comes up: no wobbling.
+    if (state.plan && this.actionAt(state.plan, state.time) === route.turns[0]) score += 14;
+    let changes = 0;
+    for (let i = 1; i < route.turns.length; i++) if (route.turns[i] !== route.turns[i - 1]) changes++;
+    return score - changes * 3;
+  }
+
+  // Keeps the best routes, but not several that end up in the same place.
+  select(routes, state) {
+    for (const route of routes) route.rank = this.preference(route, state) + route.item * 120;
+    routes.sort((a, b) => b.rank - a.rank);
+    const seen = new Set();
+    const kept = [];
+    for (const route of routes) {
+      const key = `${route.x / 28 | 0},${route.y / 28 | 0},${Math.round(wrapAngle(route.angle) * 1.6)}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      kept.push(route);
+      if (kept.length >= WIDTH) break;
+    }
+    return kept;
+  }
+
+  // An opponent most likely finishes the turn it is in and then drives on.
+  predictEnemy(enemy) {
+    const { game } = this;
+    const turn = (enemy.rightPressed ? 1 : 0) - (enemy.leftPressed ? 1 : 0);
+    const steering = enemy.has('nosteer') || enemy.has('sharp') ? 0 : enemy.has('reverse') ? -turn : turn;
+    let { x, y, angle } = enemy;
+    const path = [{ x, y, t: 0 }];
+    for (let t = SIM_STEP; t <= .9; t += SIM_STEP) {
+      if (t < .3) angle += steering * enemy.turnRate() * SIM_STEP;
+      x += Math.cos(angle) * enemy.speed() * SIM_STEP;
+      y += Math.sin(angle) * enemy.speed() * SIM_STEP;
+      if (!game.pointInsideArena(x, y)) break;
+      path.push({ x, y, t });
+    }
+    return { x: enemy.x, y: enemy.y, t: 0, speed: enemy.speed(), radius: enemy.thickness() / 2, path };
+  }
+
+  wantedItems(player, greed) {
+    return this.game.powerups.items
+      .map(item => ({ x: item.x, y: item.y, value: (ITEM_VALUE[item.type.id] ?? .5) * (.45 + greed * .8) }))
+      .filter(item => Math.hypot(item.x - player.x, item.y - player.y) < 650);
+  }
+
+  // Draws routes towards items that I would reach before the others.
+  itemPull(route, items) {
+    let pull = 0;
+    for (const item of items) {
+      if (route.taken?.includes(item)) continue;
+      const at = this.cellOf(item.x, item.y);
+      const own = this.ownTime[at];
+      if (own === Infinity || own > this.enemyTime[at] + .3) continue;
+      const facing = Math.cos(wrapAngle(Math.atan2(item.y - route.y, item.x - route.x) - route.angle));
+      pull = Math.max(pull, item.value * 130 * (1 + facing * .35) / (1 + (own - route.t) * .7));
+    }
+    return pull;
+  }
+
+  cellOf(x, y) {
+    const cx = Math.max(0, Math.min(this.size - 1, x / COARSE | 0));
+    const cy = Math.max(0, Math.min(this.size - 1, y / COARSE | 0));
+    return cy * this.size + cx;
+  }
+
+  cellsOf(route) {
+    const cells = [];
+    const end = this.cellOf(route.x, route.y);
+    for (const point of route.path) {
+      const cell = this.cellOf(point.x, point.y);
+      if (cell !== end && cells[cells.length - 1]?.cell !== cell) cells.push({ cell, t: point.t });
+    }
+    return cells;
+  }
+
+  // Flood fill: fills `times` with the arrival time per cell. Cells in `passed`
+  // are closed from that time on. Returns the reachable room and, compared with
+  // `rivals`, how many cells are reached first.
+  spread(times, sources, passed, mine = false, rivals = null) {
+    const { size, open, queue } = this;
+    times.fill(Infinity);
+    let head = 0;
+    let tail = 0;
+    let room = 0;
+    let first = 0;
+    let pace = 0;
+    for (const source of sources) {
+      const cell = this.cellOf(source.x, source.y);
+      pace += COARSE / source.speed / sources.length;
+      if (times[cell] === Infinity) queue[tail++] = cell;
+      times[cell] = Math.min(times[cell], source.t);
+    }
+    while (head < tail) {
+      const cell = queue[head++];
+      const t = times[cell] + pace;
+      room++;
+      if (rivals && times[cell] < rivals[cell]) first++;
+      const x = cell % size;
+      for (let side = 0; side < 4; side++) {
+        const next = side === 0 ? (x ? cell - 1 : -1) : side === 1 ? (x < size - 1 ? cell + 1 : -1) : side === 2 ? cell - size : cell + size;
+        if (next < 0 || next >= open.length || times[next] !== Infinity || !open[next]) continue;
+        if (passed && passed[next] && (mine || t > passed[next])) continue;
+        times[next] = t;
+        queue[tail++] = next;
+      }
+    }
+    return { room, first };
+  }
+}
