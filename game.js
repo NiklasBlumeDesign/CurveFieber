@@ -67,7 +67,7 @@ class Game {
           this.advanceAfterWin();
         }
       }
-      if (event.code === 'Escape' && this.mode === 'playing') this.endMatchToLobby();
+      if (event.code === 'Escape' && this.mode !== 'lobby') this.endMatchToLobby();
     });
     window.addEventListener('keyup', event => this.keys.delete(event.code));
     // Hot-plug: re-slot pads to human players whenever a controller connects or leaves.
@@ -83,7 +83,7 @@ class Game {
     
     // Convert lobby bindings (including any gamepad captures) to Player config format
     const playerConfigs = configs.filter(p => p.enabled).map((cfg, i) => ({
-      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padBinding_left: cfg.padBinding_left, padBinding_right: cfg.padBinding_right
+      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex
     }));
     
     this.players = playerConfigs.map((cfg, i) => new Player(cfg, i));
@@ -578,18 +578,28 @@ class Game {
     return player.thickness() / 2 * .8 * 16;
   }
 
-  // Gamepad support: controllers are matched to human players (id-based — survives
-  // gamepad-index reshuffles when pads connect/disconnect). Steering via D-pad,
-  // bumpers LB/RB, triggers LT/RT, or left stick past the dead zone. A/Start acts
-  // as Space for round start / continue; B returns to lobby mid-match.
+  // Gamepad support: controllers are matched to human players by gamepad.index,
+  // which stays fixed while a pad is connected. pad.id is only the model name, so
+  // two controllers of the same model share it. Players who bound controller
+  // inputs in the lobby steer with exactly those; everyone else gets the default
+  // layout: D-pad, bumpers LB/RB, triggers LT/RT, or left stick past the dead
+  // zone. A/Start acts as Space for round start / continue; B returns to lobby.
   padFor(player) {
-    if (player.bot || !player.padId) return null;
-    const pad = this.getPadById(player.padId);
+    if (player.bot || player.padIndex == null) return null;
+    const pad = this.getPad(player.padIndex);
     if (!pad) return null;
     const btn = i => {
       const b = pad.buttons[i];
       return !!(b && (b.pressed || b.value > .4));
     };
+    const stick = pad.axes && pad.axes.length > 0 ? pad.axes[0] : 0;
+    if (this.usesPadBinding(player)) {
+      const held = (code, stickHeld) => {
+        if (code === 'STICK') return stickHeld;
+        return this.isPadCode(code) && btn(Number(code.slice(8)));
+      };
+      return { left: held(player.keys.left, stick < -.35), right: held(player.keys.right, stick > .35) };
+    }
     // D-pad, bumpers/triggers, or stick. Some pads report dpad as axes 9/10 when
     // "standard mapping" isn't offered — accept those too.
     let left = btn(14) || btn(4) || btn(6);
@@ -598,18 +608,23 @@ class Game {
       if (pad.axes[10] < -.5) left = true;
       if (pad.axes[11] > .5) right = true;
     }
-    if (pad.axes && pad.axes.length > 0 && Math.abs(pad.axes[0]) > .35) {
-      if (pad.axes[0] < 0) return { left: true, right };
-      if (pad.axes[0] > 0) return { left, right: true };
-    }
+    if (stick < -.35) left = true;
+    if (stick > .35) right = true;
     return { left, right };
   }
 
-  // Look up a pad by its stable id (e.g. "Xbox Wireless Controller (...)").
-  getPadById(padId) {
+  isPadCode(code) {
+    return typeof code === 'string' && (code.startsWith('GAMEPAD_') || code === 'STICK');
+  }
+
+  usesPadBinding(player) {
+    return this.isPadCode(player.keys.left) || this.isPadCode(player.keys.right);
+  }
+
+  // Look up a connected pad by its gamepad.index.
+  getPad(index) {
     const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
-    for (const pad of pads) if (pad && pad.connected && pad.id === padId) return pad;
-    return null;
+    return pads.find(pad => pad && pad.connected && pad.index === index) || null;
   }
 
   // Menu actions from any connected pad: A/Start presses like Space, B escapes.
@@ -622,47 +637,54 @@ class Game {
     if (this._padRetry === undefined) this._padRetry = 0;
     this._padRetry++;
     if (this._padRetry % 60 === 0) {
-      if (!pads.some(p => p && p.connected) || this.players.some(p => !p.bot && !p.padId)) this.refreshPadAssignment();
+      if (!pads.some(p => p && p.connected) || this.players.some(p => !p.bot && p.padIndex == null)) this.refreshPadAssignment();
     }
     const btnDown = (pad, i) => !!(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > .4));
     // Xbox One pads often lack the "standard" mapping hint on Windows; also poll
     // Start/Select by their XInput indices as a fallback.
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;
-      const edgeA = btnDown(pad, 0) || btnDown(pad, 9);
+      // A and B only act as menu buttons while nobody steers with them on this pad.
+      const steers = code => this.mode !== 'lobby' && this.players.some(p =>
+        !p.bot && p.padIndex === pad.index && (p.keys.left === code || p.keys.right === code));
+      const a = (btnDown(pad, 0) && !steers('GAMEPAD_0')) || btnDown(pad, 9);
+      const b = btnDown(pad, 1) && !steers('GAMEPAD_1');
       const prev = this.padMenuPrev.get(pad.index) || {};
-      if (edgeA && !prev.a) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
-      if (btnDown(pad, 1) && !prev.b && this.mode === 'playing') window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }));
-      this.padMenuPrev.set(pad.index, { a: edgeA, b: btnDown(pad, 1) });
+      this.padMenuPrev.set(pad.index, { a, b });
+      // A press that is being captured as a key binding must not reach the menu,
+      // not even while the button is still held after the capture finished.
+      if (this.ui.binding) continue;
+      if (this.ui.capturedPadIndex === pad.index) {
+        if (a || b) continue;
+        this.ui.capturedPadIndex = null;
+      }
+      if (a && !prev.a) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+      if (b && !prev.b && this.mode !== 'lobby') window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }));
     }
   }
 
-  // Assign connected controllers to human players by stable pad id (slots reshuffle
-  // on reconnects, plain indices could point at another controller). Existing
-  // assignments are kept when their pad is still connected; remaining pads fill the
-  // remaining humans in order. Runs on connect/disconnect and at match start.
+  // Assign connected controllers to human players. Existing assignments are kept
+  // while their pad is connected. Players who bound a controller in the lobby get
+  // the pad they pressed (two players may share one pad with different buttons);
+  // the remaining humans fill the free pads in roster order. Runs on
+  // connect/disconnect and at match start.
   refreshPadAssignment() {
-    if (!this.padMenuPrev) this.padMenuPrev = new Map();
     const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(p => p && p.connected) : [];
+    const connected = index => index != null && pads.some(p => p.index === index);
+    const humans = this.players.filter(p => !p.bot);
     const taken = new Set();
-    // Keep assignments that still point at a connected pad.
-    for (const player of this.players) {
-      if (player.bot) player.padId = null;
-      else if (player.padId && pads.some(p => p.id === player.padId)) taken.add(player.padId);
-      else player.padId = null;
+    for (const player of humans) {
+      if (!connected(player.padIndex)) {
+        player.padIndex = this.usesPadBinding(player) && connected(player.boundPadIndex) ? player.boundPadIndex : null;
+      }
+      if (player.padIndex != null) taken.add(player.padIndex);
     }
-    // Give unassigned humans a free pad: players who explicitly bound a controller
-    // in the lobby (a GAMEPAD_/STICK code in either key slot) claim first, then
-    // remaining humans fill leftover pads in roster order.
-    const isPadCode = c => typeof c === 'string' && (/^GAMEPAD_/.test(c) || c === 'STICK');
-    const wantsPad = p => isPadCode(p.keys.left) || isPadCode(p.keys.right);
-    const queue = this.players.filter(p => !p.bot && !p.padId).sort((a, b) => (wantsPad(b) ? 1 : 0) - (wantsPad(a) ? 1 : 0));
-    let i = 0;
+    const queue = humans.filter(p => p.padIndex == null)
+      .sort((a, b) => this.usesPadBinding(b) - this.usesPadBinding(a));
+    const free = pads.filter(p => !taken.has(p.index));
     for (const player of queue) {
-      while (i < pads.length && taken.has(pads[i].id)) i++;
-      if (i >= pads.length) return; // no more pads left
-      player.padId = pads[i].id;
-      taken.add(player.padId);
+      if (!free.length) return;
+      player.padIndex = free.shift().index;
     }
   }
 
