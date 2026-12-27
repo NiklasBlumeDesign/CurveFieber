@@ -270,7 +270,7 @@ export class HostSession {
       ef: game.effects.filter(effect => game.now - effect.at < 500)
         .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at), effect.size]).slice(-6),
       sc: game.players.map(p => p.score),
-      fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win],
+      fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win, game.sfxCount.beep, game.sfxCount.boom],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
       cl: this.clearCount,
       ep: this.epoch,
@@ -429,7 +429,7 @@ export class ClientSession {
       .map(bomb => ({ x: number(bomb?.[0]), y: number(bomb?.[1]), at: game.now + number(bomb?.[2]) }));
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     if (this.sounds && game.ui.soundEnabled) {
-      ['pickup', 'crash', 'win'].forEach((name, i) => { if (fx[i] > this.sounds[i]) game.audio[name](); });
+      ['pickup', 'crash', 'win', 'beep', 'boom'].forEach((name, i) => { if (fx[i] > this.sounds[i]) game.audio[name](); });
     }
     this.sounds = fx;
     const scoreKey = JSON.stringify([data.sc, data.wa, this.rosterKey, data.ps.map(p => p[4] & 32)]);

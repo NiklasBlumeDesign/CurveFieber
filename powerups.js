@@ -27,7 +27,7 @@ export const POWER_TYPES = [
   { id: 'switch', name: 'Switch', border: '#3399ff', kind: 'global', symbol: '⇄', icon: './textures/switch_blue_a.png' },
   // Two linked gates: whoever drives into one comes out of the other.
   { id: 'portals', name: 'Portals', border: '#3399ff', kind: 'global', symbol: '∞', icon: './textures/portals_blue_a.png' },
-  // Ticks where it was picked up, then tears a round hole into all lines.
+  // Ticks where it was picked up, then takes all lines and curves within its circle.
   { id: 'bomb', name: 'Bomb', border: '#3399ff', kind: 'global', symbol: '✹', icon: './textures/bomb_blue_a.png' },
   // Marks the leader: a crash gives everyone else a point.
   { id: 'bounty', name: 'Bounty', border: '#3399ff', kind: 'global', symbol: '◎', icon: './textures/bounty_blue_a.png' },

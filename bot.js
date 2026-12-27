@@ -3,6 +3,7 @@
 // one that keeps the most room to itself. Personality only shifts the taste
 // between routes that survive.
 
+const BLAST = 130 + 14;        // px to keep away from an exploding bomb
 const FINE = 4;                 // px per cell of the clearance map
 const COARSE = 16;              // px per cell of the territory map
 const REPLAN = .15;             // seconds
@@ -154,6 +155,7 @@ export class BotBrain {
       throughWalls: Math.max(left('ghost'), left('wallpass'), (game.wallPassUntil - now) / 1000) - .15
     };
     self.throughTrails = Math.max(self.throughTrails, left('ghost') - .05);
+    self.bombs = game.bombs.map(bomb => ({ x: bomb.x, y: bomb.y, t: (bomb.at - now) / 1000 }));
     const enemies = game.players.filter(p => p !== player && p.alive).map(p => this.predictEnemy(p));
     const items = this.wantedItems(player, traits.powerups ?? .5);
 
@@ -313,6 +315,12 @@ export class BotBrain {
           }
         }
         if (child.dead) return child;
+      }
+      for (const bomb of self.bombs) {
+        if (Math.abs(bomb.t - t) <= SIM_STEP && Math.hypot(bomb.x - x, bomb.y - y) < BLAST) {
+          child.dead = true;
+          return child;
+        }
       }
       child.x = x;
       child.y = y;

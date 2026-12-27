@@ -59,7 +59,7 @@ class Game {
     this.portals = null;      // { until, gates: [{x, y}, {x, y}] }
     this.bombs = [];          // { x, y, at }: `at` is when it goes off
     this.effects = [];
-    this.sfxCount = { pickup: 0, crash: 0, win: 0 };
+    this.sfxCount = { pickup: 0, crash: 0, win: 0, beep: 0, boom: 0 };
     this.touch = new TouchControls(this);
     this.online = new Online(this);
 
@@ -275,6 +275,7 @@ class Game {
   switchPlayers() {
     const active = this.players.filter(player => player.alive);
     this.switchPauseUntil = this.now + 1000;
+    for (const bomb of this.bombs) bomb.at += 1000; // nobody can flee during the pause
     this.roundMessage.textContent = 'SWITCH!';
     this.roundMessage.style.color = '#66aaff';
 
@@ -445,17 +446,26 @@ class Game {
   }
 
   dropBomb(player) {
-    this.bombs.push({ x: player.x, y: player.y, at: this.now + BOMB_FUSE });
+    this.bombs.push({ x: player.x, y: player.y, at: this.now + BOMB_FUSE, beeped: Infinity });
   }
 
-  // Bombs only tear holes into lines; curves pass unharmed.
+  // One beep per second, then a bomb takes all lines and curves within its circle.
   explodeBombs() {
+    for (const bomb of this.bombs) {
+      const seconds = Math.ceil((bomb.at - this.now) / 1000);
+      if (seconds <= 0 || seconds >= bomb.beeped) continue;
+      bomb.beeped = seconds;
+      this.sfx('beep');
+    }
     if (!this.bombs.some(bomb => this.now >= bomb.at)) return;
     for (const bomb of this.bombs) {
       if (this.now < bomb.at) continue;
       this.world.removeNear(bomb.x, bomb.y, BOMB_RADIUS);
       this.flash(bomb.x, bomb.y, '#ffffff', BOMB_RADIUS);
-      this.sfx('crash');
+      this.sfx('boom');
+      for (const player of this.players) {
+        if (Math.hypot(player.x - bomb.x, player.y - bomb.y) < BOMB_RADIUS) this.kill(player);
+      }
     }
     this.bombs = this.bombs.filter(bomb => this.now < bomb.at);
     this.trailCanvasDirty = true;
@@ -894,6 +904,7 @@ class Game {
 
   finishRound(survivors) {
     if (this.mode !== 'playing') return;
+    this.bombs = [];
     // Placement scoring: winner gets N-1 points, next N-2, ... last place 0.
     const n = this.players.length;
     const standings = [...survivors];
@@ -986,9 +997,16 @@ class Game {
     ctx.font = 'bold 22px Arial';
     for (const bomb of this.bombs) {
       const left = Math.max(0, bomb.at - this.now);
-      ctx.strokeStyle = '#ff8a2a';
-      ctx.lineWidth = 2;
-      ctx.globalAlpha = .35 + .25 * Math.cos(left / 1000 * Math.PI * 4);
+      // The circle is deadly in the end, so it must be easy to see.
+      ctx.strokeStyle = '#ff5a2a';
+      ctx.fillStyle = '#ff3a1a';
+      ctx.lineWidth = 3;
+      const blink = .5 + .5 * Math.cos(left / 1000 * Math.PI * 2);
+      ctx.globalAlpha = .08 + .14 * blink;
+      ctx.beginPath();
+      ctx.arc(bomb.x, bomb.y, BOMB_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = .5 + .5 * blink;
       ctx.beginPath();
       ctx.arc(bomb.x, bomb.y, BOMB_RADIUS, 0, Math.PI * 2);
       ctx.stroke();
@@ -1031,6 +1049,14 @@ class Game {
       const progress = (this.now - effect.at) / 600;
       if (progress < 0 || progress >= 1) continue;
       ctx.globalAlpha = 1 - progress;
+      if (effect.size >= BOMB_RADIUS) {
+        ctx.globalAlpha = (1 - progress) * .7;
+        ctx.fillStyle = '#ff8a2a';
+        ctx.beginPath();
+        ctx.arc(effect.x, effect.y, effect.size * Math.min(1, .5 + progress * 2), 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1 - progress;
+      }
       ctx.strokeStyle = effect.color;
       ctx.beginPath();
       ctx.arc(effect.x, effect.y, 8 + progress * (effect.size - 8), 0, Math.PI * 2);
