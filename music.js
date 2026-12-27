@@ -1,9 +1,13 @@
-// Background music: a finished deep house loop (made with tools/compose-music.js),
-// decoded once and then only played back, which costs a phone next to nothing.
+// Background music: decoded once and then only played back, which costs a phone
+// next to nothing. The song starts with its intro; from its end it jumps back to
+// where the beat sets in. The file was cut for this: the jump is blended in, and
+// the beginning of the loop follows its end once more, so that a decoder's padding
+// at the start of the file does not matter.
 
-const LENGTH = 128 * 60 / 122; // seconds: 32 bars at 122 beats per minute
-const LEAD = .5;               // the file repeats this much of the loop at both ends, so encoder padding never shows
-const VOLUME = .13;
+const LOOP_START = 15.56642;    // seconds
+const LENGTH = 284 * 60 / 124;  // 71 bars at 124 beats per minute
+const RATE = 32000;             // decoded at less than the usual 48000 to save memory
+const VOLUME = .085;
 
 export class Music {
   constructor(audio) {
@@ -12,9 +16,9 @@ export class Music {
   }
 
   async load() {
-    const response = await fetch('./music.mp3');
+    const response = await fetch('./apex-point.mp3');
     if (!response.ok) throw new Error('no music');
-    return this.audio.ctx.decodeAudioData(await response.arrayBuffer());
+    return new OfflineAudioContext(2, 1, RATE).decodeAudioData(await response.arrayBuffer());
   }
 
   async play(on) {
@@ -40,10 +44,10 @@ export class Music {
       this.source = ctx.createBufferSource();
       this.source.buffer = buffer;
       this.source.loop = true;
-      this.source.loopStart = LEAD;
-      this.source.loopEnd = LEAD + LENGTH;
+      this.source.loopStart = LOOP_START;
+      this.source.loopEnd = LOOP_START + LENGTH;
       this.source.connect(this.gain).connect(ctx.destination);
-      this.source.start(0, LEAD);
+      this.source.start();
     } catch { this.loop = null; /* the game goes on without music */ }
   }
 }

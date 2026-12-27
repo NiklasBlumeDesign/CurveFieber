@@ -1004,36 +1004,65 @@ class Game {
     ctx.restore();
   }
 
+  // The blast circle is gold like the border, because both are deadly. A line runs
+  // around it like a curve and closes it at the moment of the explosion.
   drawBombs(ctx) {
+    const icon = this.powerups.icons.get('bomb');
     ctx.save();
+    ctx.lineCap = 'round';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.font = 'bold 22px Arial';
     for (const bomb of this.bombs) {
       const left = Math.max(0, bomb.at - this.now);
-      // The circle is deadly in the end, so it must be easy to see.
-      ctx.strokeStyle = '#ff5a2a';
-      ctx.fillStyle = '#ff3a1a';
-      ctx.lineWidth = 3;
-      const blink = .5 + .5 * Math.cos(left / 1000 * Math.PI * 2);
-      ctx.globalAlpha = .08 + .14 * blink;
-      ctx.beginPath();
-      ctx.arc(bomb.x, bomb.y, BOMB_RADIUS, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = .5 + .5 * blink;
+      const top = -Math.PI / 2;
+      const head = top + (1 - Math.min(1, left / BOMB_FUSE)) * Math.PI * 2;
+      ctx.strokeStyle = '#e5c100';
+      ctx.globalAlpha = .45;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(bomb.x, bomb.y, BOMB_RADIUS, 0, Math.PI * 2);
       ctx.stroke();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = '#26262b';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 7;
       ctx.beginPath();
-      ctx.arc(bomb.x, bomb.y, 20, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.arc(bomb.x, bomb.y, BOMB_RADIUS, top, head);
       ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.fillText(String(Math.ceil(left / 1000)), bomb.x, bomb.y + 1);
+      ctx.fillStyle = '#ffe800';
+      ctx.beginPath();
+      ctx.arc(bomb.x + Math.cos(head) * BOMB_RADIUS, bomb.y + Math.sin(head) * BOMB_RADIUS, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      // The orb from the pickup, a little larger, jumps with every beep.
+      const beep = Math.max(0, 1 - (1000 - left % 1000) / 250);
+      const radius = 30 + (left > 0 ? beep * 5 : 0);
+      if (icon) ctx.drawImage(icon, bomb.x - radius, bomb.y - radius, radius * 2, radius * 2);
+      ctx.font = `bold ${Math.round(radius * .52)}px Arial`;
+      ctx.fillText(String(Math.max(1, Math.ceil(left / 1000))), bomb.x - radius * .14, bomb.y + radius * .19);
     }
+    ctx.restore();
+  }
+
+  // Splinters of line fly out to the edge of the blast circle.
+  drawExplosion(ctx, effect, progress) {
+    const out = 1 - (1 - progress) ** 3;
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, (1 - progress) * 1.6);
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = '#e5c100';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(effect.x, effect.y, Math.max(1, effect.size * out), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.strokeStyle = '#ffe800';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    for (let i = 0; i < 16; i++) {
+      const angle = i / 16 * Math.PI * 2 + effect.x;
+      const reach = effect.size * out * (i % 2 ? .82 : .55);
+      const length = 26 * (1 - progress);
+      ctx.moveTo(effect.x + Math.cos(angle) * reach, effect.y + Math.sin(angle) * reach);
+      ctx.lineTo(effect.x + Math.cos(angle) * Math.max(0, reach - length), effect.y + Math.sin(angle) * Math.max(0, reach - length));
+    }
+    ctx.stroke();
     ctx.restore();
   }
 
@@ -1064,12 +1093,8 @@ class Game {
       if (progress < 0 || progress >= 1) continue;
       ctx.globalAlpha = 1 - progress;
       if (effect.size >= BOMB_RADIUS) {
-        ctx.globalAlpha = (1 - progress) * .7;
-        ctx.fillStyle = '#ff8a2a';
-        ctx.beginPath();
-        ctx.arc(effect.x, effect.y, effect.size * Math.min(1, .5 + progress * 2), 0, Math.PI * 2);
-        ctx.fill();
-        ctx.globalAlpha = 1 - progress;
+        this.drawExplosion(ctx, effect, progress);
+        continue;
       }
       ctx.strokeStyle = effect.color;
       ctx.beginPath();

@@ -27,4 +27,4 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `session.js` | host and guest side of a match |
 | `trail-sync.js` | sends trails from the host to the guests |
 | `transport.js`, `server.js` | connection between the phones: direct (WebRTC) where the networks allow it, otherwise over the server |
-| `music.js`, `music.mp3`, `tools/compose-music.js` | background music: player, finished loop, and the code that composed it |
+| `music.js`, `apex-point.mp3` | background music (song made with Google's generative AI) |
