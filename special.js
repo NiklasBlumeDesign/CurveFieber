@@ -2,30 +2,38 @@ import { isTouchDevice } from './touch.js';
 
 // Special rounds: now and then a round is a little different, for everyone alike.
 // To add one, add an entry here. The host picks it and guests learn its number and how
-// long it has been running, so whatever it does must follow from that time alone, or
-// happen in the host's game (ask `game.special.running('its id')`).
+// long it has been running, so whatever it does must follow from that time alone.
 // All of these are optional, and t is the number of seconds into the round:
-//   shake(t, seed): { x, y } in shares of the arena, angle in degrees and strength,
-//             1 being a strong one; the seed is a random number for the round
-//   turn(t):  how far the arena is turned, in degrees
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
-//   trouble:  how much it bothers the bots, 0..1 (a shake does so by itself)
-//   fits(game): whether the round can be played at all
 export const SPECIAL_ROUNDS = [
-  { id: 'earthquake', name: 'EARTHQUAKE', label: 'Earthquake', hint: 'Hold on tight!', icon: './textures/round_earthquake_a.png', shake: earthquake },
-  {
-    // Only works if nobody else looks at the same screen.
-    id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160,
-    fits: game => game.players.filter(player => !player.bot && !player.remote).length < 2 && !game.players.some(player => player.seat)
-  },
-  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => Math.min(450, t * 6) },
-  { id: 'carousel', name: 'CAROUSEL', label: 'Carousel', hint: 'Round and round we go!', icon: './textures/round_carousel_a.png', turn: t => t < 4 ? 2.75 * t * t : 22 * (t - 2), trouble: .3 },
+  { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160 },
+  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
   { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) }
 ];
 
-// All tremors of a round, thrown anew every time. The same seed gives the same
+// What power-ups do to the whole arena, in any round. The host starts them with
+// `game.special.start('its id')`; guests learn when that was, and a random number.
+const ARENA_EFFECTS = ['earthquake', 'shrink', 'carousel'];
+const SHRINK_TIME = 8;    // seconds the walls move after a power-up; then they stay there
+const SHRINK_SPEED = 10;  // px per second, on top of what the round does
+const MAX_INSET = 450;
+const TURN_TIME = 15;     // seconds for the one turn of the arena
+const TURN_RAMP = 3;      // of these to get going, and as many to come to a stop
+const QUAKE_TIME = 6;     // no new tremor starts after this many seconds
+
+// How far the one turn has got after t seconds, in degrees.
+function turned(t) {
+  const speed = 360 / (TURN_TIME - TURN_RAMP);
+  const rampUp = time => speed * time * time / (2 * TURN_RAMP);
+  if (t <= 0 || t >= TURN_TIME) return 0;
+  if (t < TURN_RAMP) return rampUp(t);
+  if (t > TURN_TIME - TURN_RAMP) return 360 - rampUp(TURN_TIME - t);
+  return speed * (t - TURN_RAMP / 2);
+}
+
+// All tremors of an earthquake, thrown anew every time. The same seed gives the same
 // tremors, so everyone in the room feels the same ones.
 let quakes = { seed: null, list: [] };
 function tremors(seed) {
@@ -38,10 +46,10 @@ function tremors(seed) {
     return from + ((r ^ r >>> 14) >>> 0) / 4294967296 * (to - from);
   };
   const list = [];
-  let start = random(1, 5);
-  while (start < 300) {
-    // Mostly light or medium, now and then a big one.
-    const kind = random();
+  let start = 0;
+  while (start < QUAKE_TIME) {
+    // Mostly light or medium, now and then a big one. Never a feeble one to begin with.
+    const kind = random(start ? 0 : .4);
     const strength = kind < .4 ? random(.2, .5) : kind < .8 ? random(.5, 1) : random(1.1, 1.7);
     const length = random(.6, 2.6) + strength * random(.3, 1.4);
     const direction = random(0, Math.PI);
@@ -53,8 +61,7 @@ function tremors(seed) {
       y: .45 + Math.abs(Math.sin(direction)) * .75,
       turn: random(-1.3, 1.3)
     });
-    // Aftershocks follow closely, otherwise it stays quiet for a while.
-    start += length + (random() < .3 ? random(.2, .9) : random(1.5, 7));
+    start += length + random(.1, 1);
   }
   quakes = { seed, list };
   return list;
@@ -69,7 +76,7 @@ function earthquake(t, seed) {
   const strength = most * Math.sqrt(Math.sin(Math.PI / 2 * (progress < peak ? progress / peak : (1 - progress) / (1 - peak))));
   const s = t * pace;
   return {
-    strength, length, burst, most,
+    strength, length, most, id: `${seed} ${burst}`,
     x: .026 * strength * x * (.6 * Math.sin(s * 41) + .4 * Math.sin(s * 67 + 1)),
     y: .026 * strength * y * (.6 * Math.sin(s * 47 + 2) + .4 * Math.sin(s * 61)),
     angle: strength * turn * Math.sin(s * 37 + 4)
@@ -88,11 +95,13 @@ export class SpecialRounds {
     this.type = null;
     this.phase = 'over';      // 'soon' until the start, then 'on', then 'over'
     this.startedAt = 0;
-    this.seed = 0;            // the chance of this round, the same for everyone
+    this.effects = [];        // started by power-ups in this round: { id, at, seed }
     this.normalRounds = 0;    // since the last special one
     this.lastType = null;
-    this.burst = null;
+    this.burst = null;        // the tremor that was heard last
     this.trouble = 0;         // how much the bots are bothered right now
+    this.wallSpeed = 0;       // of walls that close in, in px per second
+    this.angle = 0;           // of the arena, in degrees
     this.moveWalls(0);
   }
 
@@ -101,11 +110,11 @@ export class SpecialRounds {
   pick() {
     this.type = null;
     this.phase = 'soon';
-    this.seed = Math.floor(Math.random() * 1e9);
-    this.burst = null;
+    this.effects = [];
+    this.angle = 0;
     this.moveWalls(0);
     const { ui } = this.game;
-    const choices = SPECIAL_ROUNDS.filter(type => ui.roundsEnabled && ui.enabledRounds[type.id] && (!type.fits || type.fits(this.game)));
+    const choices = SPECIAL_ROUNDS.filter(type => ui.roundsEnabled && ui.enabledRounds[type.id]);
     if (ui.alwaysSpecial && choices.length) this.type = this.lastType = choices[Math.floor(Math.random() * choices.length)];
     else if (choices.length && this.normalRounds >= 1 && (this.normalRounds >= 4 || Math.random() < .4)) {
       const others = choices.filter(type => type !== this.lastType);
@@ -120,58 +129,95 @@ export class SpecialRounds {
   // How far everyone can see, in px.
   get sight() { return this.phase === 'on' && this.type?.light || Infinity; }
 
-  running(id) { return this.phase === 'on' && this.type?.id === id; }
+  // A power-up does something to the whole arena.
+  start(id) {
+    let at = this.game.now;
+    // One turn after the other.
+    if (id === 'carousel') for (const effect of this.effects) if (effect.id === id) at = Math.max(at, effect.at + TURN_TIME * 1000);
+    this.effects.push({ id, at, seed: Math.floor(Math.random() * 1e9) });
+  }
 
-  // For the guests: [number of the round type, ms since the start, -1 before, -2 after, seed].
+  // For the guests: [number of the round type or -1, ms since the start, -1 before, -2 after],
+  // then for each effect of a power-up its number, ms since its start and seed.
   state() {
-    if (!this.type) return 0;
-    return [SPECIAL_ROUNDS.indexOf(this.type), this.phase === 'on' ? Math.max(0, Math.round(this.game.now - this.startedAt)) : this.phase === 'soon' ? -1 : -2, this.seed];
+    const { now } = this.game;
+    return [
+      SPECIAL_ROUNDS.indexOf(this.type), this.phase === 'on' ? Math.max(0, Math.round(now - this.startedAt)) : this.phase === 'soon' ? -1 : -2,
+      ...this.effects.flatMap(effect => [ARENA_EFFECTS.indexOf(effect.id), Math.round(now - effect.at), effect.seed])
+    ];
   }
 
   apply(state, at) {
-    this.type = Array.isArray(state) && SPECIAL_ROUNDS[state[0]] || null;
-    if (!this.type) return;
+    if (!Array.isArray(state)) state = [-1, -2];
+    // Small differences are only the way through the network.
+    const settle = (known, start) => known === undefined || this.game.forward > 1 || Math.abs(start - known) > 250 ? start : known;
+    this.type = SPECIAL_ROUNDS[state[0]] || null;
     const time = Number(state[1]);
-    this.seed = Number(state[2]) || 0;
     const phase = time >= 0 ? 'on' : time === -1 ? 'soon' : 'over';
-    if (phase === 'on' && (this.phase !== 'on' || this.game.forward > 1 || Math.abs(at - time - this.startedAt) > 250)) this.startedAt = at - time;
-    if (phase === 'soon') this.burst = null;
+    if (phase === 'on') this.startedAt = settle(this.phase === 'on' ? this.startedAt : undefined, at - time);
     this.phase = phase;
+    const effects = [];
+    for (let i = 2; i + 2 < state.length; i += 3) {
+      const id = ARENA_EFFECTS[state[i]];
+      const seed = Number(state[i + 2]) || 0;
+      if (id) effects.push({ id, seed, at: settle(this.effects.find(effect => effect.seed === seed)?.at, at - (Number(state[i + 1]) || 0)) });
+    }
+    this.effects = effects;
   }
 
   frame() {
     const { game } = this;
-    if (game.mode === 'lobby') this.type = null;
+    if (game.mode === 'lobby') {
+      this.type = null;
+      this.effects = [];
+    }
     else if (game.mode !== 'client') {
       this.phase = game.mode !== 'playing' ? 'over' : game.now < game.startAt ? 'soon' : 'on';
       this.startedAt = game.startAt;
     }
     this.announce(this.phase === 'soon' ? this.type : null);
 
-    const time = (game.now - this.startedAt) / 1000;
-    const on = this.phase === 'on' ? this.type : null;
-    const shake = on?.shake?.(time, this.seed);
-    this.trouble = Math.min(1.3, shake?.strength || 0) || on?.trouble || 0;
-    const pace = on?.pace?.(time) || 1;
+    const since = at => (game.now - at) / 1000;
+    const on = this.phase === 'on';
+    const type = on ? this.type : null;
+    const pace = type?.pace?.(since(this.startedAt)) || 1;
     for (const player of game.players) player.pace = pace;
-    // Once the round is over, turned arenas and moved walls stay as they were.
-    const frozen = this.phase === 'over' && this.type;
-    if (!frozen) this.moveWalls(on?.inset?.(time) || 0);
+
+    let inset = type?.inset?.(since(this.startedAt)) || 0;
+    let angle = 0;
+    let shake = null;
+    this.wallSpeed = inset ? 6 : 0;
+    for (const effect of this.effects) {
+      const t = since(effect.at);
+      if (effect.id === 'shrink') {
+        inset += SHRINK_SPEED * Math.max(0, Math.min(SHRINK_TIME, t));
+        if (t < SHRINK_TIME) this.wallSpeed += SHRINK_SPEED;
+      }
+      if (effect.id === 'carousel') angle += turned(t);
+      if (effect.id === 'earthquake') shake = earthquake(t, effect.seed); // the newest one counts
+    }
+    if (inset >= MAX_INSET) this.wallSpeed = 0;
+    if (!on) shake = null;
+    this.trouble = Math.max(Math.min(1.3, shake?.strength || 0), on && angle ? .3 : 0);
+    // Once the round is over, a turned arena and moved walls stay as they were.
+    if (this.phase !== 'over' || game.mode === 'lobby') {
+      this.angle = angle;
+      this.moveWalls(Math.min(MAX_INSET, inset));
+    }
     // Moving the finished picture costs a phone next to nothing.
     let transform = '';
-    if (on?.turn) {
-      const angle = on.turn(time) % 360;
-      const rad = angle * Math.PI / 180;
+    if (shake) transform = `translate(${(shake.x * 100).toFixed(2)}%, ${(shake.y * 100).toFixed(2)}%) rotate(${shake.angle.toFixed(2)}deg)`;
+    if (this.angle) {
+      const rad = this.angle * Math.PI / 180;
       // Just small enough for the corners to stay inside.
-      transform = `rotate(${angle.toFixed(2)}deg) scale(${(1 / (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad)))).toFixed(4)})`;
-    } else if (frozen?.turn) transform = this.transform;
-    else if (shake) transform = `translate(${(shake.x * 100).toFixed(2)}%, ${(shake.y * 100).toFixed(2)}%) rotate(${shake.angle.toFixed(2)}deg)`;
+      transform += ` rotate(${this.angle.toFixed(2)}deg) scale(${(1 / (Math.abs(Math.cos(rad)) + Math.abs(Math.sin(rad)))).toFixed(4)})`;
+    }
     if (transform !== this.transform) {
       this.transform = transform;
       game.canvas.style.transform = transform;
     }
-    if (shake && shake.burst !== this.burst) {
-      this.burst = shake.burst;
+    if (shake && shake.id !== this.burst) {
+      this.burst = shake.id;
       if (game.ui.soundEnabled) game.audio.rumble(shake.length, shake.most);
       if (isTouchDevice()) navigator.vibrate?.(Array.from({ length: Math.round(shake.length * 9) }, (_, i) => i % 2 ? 60 : 30 + 60 * shake.most));
     }
@@ -225,22 +271,47 @@ export class SpecialRounds {
     const radius = this.phase === 'on' && this.type?.light;
     if (!radius) return;
     const { game } = this;
-    const own = game.players.filter(player => !player.bot && !player.remote);
-    if (own.length !== 1 || !own[0].alive) return; // whoever is out may watch
-    const { x, y } = own[0];
+    // Whoever is out sees what the others at this screen see, or everything.
+    const own = game.players.filter(player => !player.bot && !player.remote && player.alive);
+    if (!own.length) return;
     ctx.save();
     ctx.globalAlpha = Math.min(1, (game.now - this.startedAt) / 1200);
-    ctx.fillStyle = '#000';
-    this.fillAround(ctx, x - radius + 1, y - radius + 1, radius * 2 - 2); // overlapping, or the seams show
-    const light = ctx.createRadialGradient(x, y, radius * .55, x, y, radius);
-    light.addColorStop(0, 'rgba(0, 0, 0, 0)');
-    light.addColorStop(1, '#000');
-    ctx.fillStyle = light;
-    ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    if (own.length === 1) {
+      const { x, y } = own[0];
+      ctx.fillStyle = '#000';
+      this.fillAround(ctx, x - radius + 1, y - radius + 1, radius * 2 - 2); // overlapping, or the seams show
+      const light = ctx.createRadialGradient(x, y, radius * .55, x, y, radius);
+      light.addColorStop(0, 'rgba(0, 0, 0, 0)');
+      light.addColorStop(1, '#000');
+      ctx.fillStyle = light;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    } else {
+      ctx.drawImage(this.sharedDarkness(own, radius), 0, 0, game.width, game.height);
+    }
     // A hint of the walls, to know where one is.
     ctx.globalAlpha *= .3;
     game.strokeWalls(ctx);
     ctx.restore();
+  }
+
+  // Darkness with a light for each of several players. Small, since it is blurry anyway.
+  sharedDarkness(own, radius) {
+    const { width, height } = this.game;
+    this.mask ||= document.createElement('canvas');
+    this.mask.width = Math.ceil(width / 4); // this also empties it
+    this.mask.height = Math.ceil(height / 4);
+    const ctx = this.mask.getContext('2d');
+    ctx.scale(this.mask.width / width, this.mask.height / height);
+    ctx.fillRect(0, 0, width, height);
+    ctx.globalCompositeOperation = 'destination-out';
+    for (const { x, y } of own) {
+      const light = ctx.createRadialGradient(x, y, radius * .55, x, y, radius);
+      light.addColorStop(0, '#000');
+      light.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = light;
+      ctx.fillRect(x - radius, y - radius, radius * 2, radius * 2);
+    }
+    return this.mask;
   }
 
   announce(type) {

@@ -19,7 +19,7 @@ const FINALISTS = 6;            // routes whose territory is worked out, the cos
 const ITEM_VALUE = {
   'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'diagonal-self': .4, 'eraser-self': 1.2,
   'magnet-self': 1.2, 'attract-self': 1, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
-  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, 'black-hole': .4, bounty: .4, random: .6
+  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, 'black-hole': .4, earthquake: .3, shrink: .3, carousel: .3, bounty: .4, random: .6
 };
 
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -360,7 +360,7 @@ export class BotBrain {
       let radius = self.player.baseRadius;
       if (self.fat > t) radius *= 2;
       if (self.slim > t) radius *= .5;
-      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius - (game.special.inset ? 6 * t : 0); // walls that close in
+      const edge = Math.min(x, y, game.width - x, game.height - y) - game.wallInner - radius - game.special.wallSpeed * t; // walls that close in
       if (self.throughWalls > t) {
         x = game.wrap(x);
         y = game.wrap(y);

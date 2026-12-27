@@ -35,6 +35,10 @@ export const POWER_TYPES = [
   { id: 'bomb', roomy: true, name: 'Bomb', border: '#3399ff', kind: 'global', symbol: '✹', icon: './textures/bomb_blue_a.png' },
   // Opens somewhere, pulls curves and lines in, grows on them and finally bursts.
   { id: 'black-hole', roomy: true, name: 'Black Hole', border: '#3399ff', kind: 'global', symbol: '●', icon: './textures/black_hole_blue_a.png' },
+  // These three do something to the whole arena, see special.js.
+  { id: 'earthquake', name: 'Earthquake', border: '#3399ff', kind: 'global', symbol: '~', icon: './textures/earthquake_blue_a.png' },
+  { id: 'shrink', roomy: true, name: 'Shrinking Arena', border: '#3399ff', kind: 'global', symbol: '□', icon: './textures/shrink_blue_a.png' },
+  { id: 'carousel', name: 'Carousel', border: '#3399ff', kind: 'global', symbol: '↻', icon: './textures/carousel_blue_a.png' },
   // Marks the leader: a crash gives everyone else a point.
   { id: 'bounty', name: 'Bounty', border: '#3399ff', kind: 'global', symbol: '◎', icon: './textures/bounty_blue_a.png' },
   { id: 'random', name: 'Random', border: '#e5c100', kind: 'self', symbol: '?', icon: './textures/random_a.png' }
@@ -161,6 +165,7 @@ export class PowerUpSystem {
     if (type.id === 'portals') this.game.openPortals();
     if (type.id === 'bomb') this.game.dropBomb(collector);
     if (type.id === 'black-hole') this.game.holes.open();
+    if (['earthquake', 'shrink', 'carousel'].includes(type.id)) this.game.special.start(type.id);
     if (type.id === 'bounty') this.game.placeBounty();
     if (type.id === 'switch') this.game.switchPlayers();
   }
