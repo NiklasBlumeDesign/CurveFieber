@@ -217,11 +217,23 @@ body {
 .round-name small { font-size: 16px; font-weight: 700; letter-spacing: 1px; }
 .round-name strong { margin: 4px 0; color: var(--gold); font-size: 36px; font-weight: 900; letter-spacing: 1px; line-height: 1.05; }
 .round-name span { font-size: 18px; }
+#mode-choice { display: flex; margin-bottom: 12px; border: 1px solid #555; }
+#mode-choice button { flex: 1; min-height: 44px; padding: 4px 8px; border: 0; background: #151515; color: #ccc; font-size: 15px; cursor: pointer; }
+#mode-choice .chosen { background: var(--gold); color: #111; font-weight: 700; }
+#team-settings { margin-bottom: 14px; }
+#team-list { display: flex; gap: 8px; margin-bottom: 8px; color: #ccc; font-size: 15px; line-height: 1.4; }
+#team-list div { flex: 1; min-width: 0; padding: 8px 10px; border: 1px solid; background: #151515; }
+#team-list b, #team-list span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teams > div + div { margin-top: 14px; }
+.touch .teams > div + div { margin-top: 0; }
+.teams .score-row:not(.team-row) .score-value { visibility: hidden; }
 .switch { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-left: auto; padding: 0; border: 0; background: none; color: #fff; font-size: 16px; cursor: pointer; }
 .switch i { width: 52px; height: 28px; border-radius: 14px; background: radial-gradient(circle at 38px 14px, #111 0 10px, transparent 11px) var(--gold); }
 .switch.off i { background: radial-gradient(circle at 14px 14px, #111 0 10px, transparent 11px) #666; }
 .switch b { min-width: 26px; text-align: left; text-transform: uppercase; }
-#round-toggle-list { margin-bottom: 18px; }
+#round-toggle-list.overruled { opacity: .35; pointer-events: none; }
+#every-round { display: flex; align-items: center; gap: 10px; margin: 10px 0 18px; color: #ccc; font-size: 15px; }
+#every-round select { min-height: 44px; margin-left: auto; padding: 0 10px; border: 1px solid #555; background: #151515; color: #fff; font-size: 16px; }
 #scoreboard {
   position: relative;
   padding: 24px 14px 18px 12px;

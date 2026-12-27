@@ -9,6 +9,7 @@ import { TouchControls, isTouchDevice } from './touch.js';
 import { ClientSession } from './session.js';
 import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
+import { areFoes, assignTeams, sidesOf, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
 
 const TIME_TRAVEL = 2000;     // ms
 const REWIND_TIME = 1000;     // ms, how long the way back takes
@@ -51,12 +52,16 @@ class Game {
     this.bots = new BotBrain(this);
     this.powerups = new PowerUpSystem(this);
     this.ui = new UI((configs, enabled) => this.startMatch(configs, enabled));
+    this.ui.lobbyPlayers = () => this.net ? this.net.lobbyPlayers?.() || [] : assignTeams(this.ui.players.filter(p => p.enabled), this.ui.pairing);
+    this.ui.onTeams = () => this.net && this.online.showRoster();
     this.ui.onMusic = () => this.updateMusic();
     document.addEventListener('visibilitychange', () => this.updateMusic());
     this.keys = new Set();
     this.enabledPowerups = {};
     this.players = [];
-    this.now = performance.now();
+    this.now = performance.now(); // the game's clock
+    this.skew = 0;            // how far fast-forwarding has put it ahead of real time
+    this.forward = 1;         // how much faster than usual the round runs
     this.lastTime = this.now;
     this.accumulator = 0;
     this.frameTime = 16;      // ms, average
@@ -156,8 +161,16 @@ class Game {
     this.enabledPowerups = enabledPowerups;
     
     // Convert lobby bindings (including any gamepad captures) to Player config format
-    const playerConfigs = configs.filter(p => p.enabled).map((cfg, i) => ({
-      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex, cid: cfg.cid, remote: cfg.remote
+    let entries = configs.filter(p => p.enabled);
+    if (this.ui.teams && !this.net) {
+      if (entries.length !== TEAM_PLAYERS) {
+        this.ui.showLobbyError(TEAM_ERROR);
+        return;
+      }
+      entries = assignTeams(entries, this.ui.pairing);
+    }
+    const playerConfigs = entries.map((cfg, i) => ({
+      name: cfg.name || `P${i}`, color: cfg.color, left: cfg.left || 'ArrowLeft', right: cfg.right || 'ArrowRight', kind: cfg.kind, personality: cfg.personality, enabled: true, padIndex: cfg.padIndex, cid: cfg.cid, remote: cfg.remote, team: cfg.team
     }));
     
     this.players = playerConfigs.map((cfg, i) => new Player(cfg, i));
@@ -367,10 +380,16 @@ class Game {
   }
 
   loop(timestamp) {
-    this.now = timestamp;
-    const elapsed = Math.min(50, timestamp - this.lastTime);
+    let elapsed = Math.min(50, timestamp - this.lastTime);
     this.lastTime = timestamp;
     this.frameTime += (elapsed - this.frameTime) * .1;
+    if (this.mode !== 'client') {
+      this.forward += (this.forwardGoal() - this.forward) * Math.min(1, elapsed / 250);
+      if (this.forward < 1.02) this.forward = 1;
+      this.skew += elapsed * (this.forward - 1);
+      elapsed *= this.forward;
+    }
+    this.now = timestamp + this.skew;
     this.touch.tick();
     this.pollPadMenu(); // A/Start = Space-like continue, B = Escape (works between rounds too)
     if (this.mode === 'playing') {
@@ -385,6 +404,32 @@ class Game {
     this.special.frame();
     this.render();
     requestAnimationFrame(time => this.loop(time));
+  }
+
+  // Once every human is out, the bots finish the round in fast motion. More bots and
+  // slower phones get less of it, because every bot has to think that much faster.
+  forwardGoal() {
+    if (this.mode !== 'playing' || this.now < this.startAt || this.now < this.switchPauseUntil) return 1;
+    const humans = this.players.filter(player => !player.bot);
+    if (!humans.length || humans.some(player => player.alive)) return 1;
+    const bots = this.players.filter(player => player.alive).length;
+    return (bots < 3 ? 3.5 : bots === 3 ? 3 : 2.2) * (this.frameTime > 24 ? .7 : 1);
+  }
+
+  // The fast-forward sign in the top corner.
+  drawForward(ctx) {
+    if (this.forward <= 1) return;
+    ctx.save();
+    ctx.globalAlpha = .55 + .25 * Math.sin(performance.now() / 150);
+    ctx.fillStyle = '#ffe800';
+    for (const x of [0, 24]) {
+      ctx.beginPath();
+      ctx.moveTo(this.width - 76 + x, 28);
+      ctx.lineTo(this.width - 52 + x, 44);
+      ctx.lineTo(this.width - 76 + x, 60);
+      ctx.fill();
+    }
+    ctx.restore();
   }
 
   fixedUpdate(dt) {
@@ -458,7 +503,7 @@ class Game {
     }
 
     const alive = this.players.filter(p => p.alive);
-    if (alive.length <= 1) this.finishRound(alive);
+    if (sidesOf(this.players).filter(side => side.players.some(p => p.alive)).length <= 1) this.finishRound(alive);
   }
 
   flash(x, y, color, size = 48) {
@@ -512,7 +557,7 @@ class Game {
       if (!holder.alive || !holder.has('attract')) continue;
       for (const p of this.players) {
         // Without steering or with fixed corners there would be no way to resist.
-        if (p === holder || !p.alive || p.rewind || p.has('ghost') || p.has('nosteer') || p.cornerAngle()) continue;
+        if (!areFoes(p, holder) || !p.alive || p.rewind || p.has('ghost') || p.has('nosteer') || p.cornerAngle()) continue;
         // Searching the line is the costly part: 25 times a second is enough.
         if (!p.lure || p.lure.holder !== holder || this.simNow >= p.lure.until) {
           p.lure = { holder, until: this.simNow + 40, point: this.world.nearestOf(holder.id, p.x, p.y, LURE_RANGE) };
@@ -1063,7 +1108,7 @@ class Game {
     this.scoreDeath(player);
     if (player.wanted) {
       player.wanted = false;
-      for (const other of this.players) if (other !== player) other.score++;
+      for (const other of this.players) if (areFoes(other, player)) other.score++;
       this.flash(player.x, player.y, '#ffe800', 90);
     }
     this.ui.updateScores(this.players);
@@ -1071,8 +1116,9 @@ class Game {
 
   // Points count at once: whoever outlives someone gets one. So the last survivor
   // ends up with N-1 points, the one before with N-2, and the first to crash with 0.
+  // In 2 vs 2 a crash only gives points to the other team.
   scoreDeath(player) {
-    for (const other of this.players) if (other !== player && other.alive) other.score++;
+    for (const other of this.players) if (areFoes(other, player) && other.alive) other.score++;
   }
 
   finishRound(survivors) {
@@ -1080,7 +1126,8 @@ class Game {
     this.bombs = [];
     this.ui.updateScores(this.players);
 
-    const sorted = [...this.players].sort((a, b) => b.score - a.score);
+    const sides = sidesOf(this.players);
+    const sorted = [...sides].sort((a, b) => b.score - a.score);
     const winner = sorted[0];
     const matchWinner = winner.score >= this.targetScore && (sorted.length === 1 || sorted[0].score - sorted[1].score >= 2);
     if (matchWinner) {
@@ -1091,9 +1138,8 @@ class Game {
       document.querySelector('#continue-hint').textContent = '';
       this.sfx('win');
     } else {
-      const name = survivors.length === 1 ? `${survivors[0].name} wins round` : 'Tie';
-      const survivorColor = survivors.length >= 1 ? survivors[0].color : '#e5c100';
-      this.showWinBanner(name, survivorColor);
+      const best = sides.find(side => side.players.includes(survivors[0]));
+      this.showWinBanner(best ? `${best.name} wins round` : 'Tie', best ? best.color : '#e5c100');
       this.mode = 'roundover-message';
       document.querySelector('#continue-hint').textContent = '';
     }
@@ -1370,6 +1416,7 @@ class Game {
       this.ctx.restore();
     }
     this.special.drawDarkness(this.ctx);
+    this.drawForward(this.ctx);
   }
 }
 

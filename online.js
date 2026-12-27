@@ -3,6 +3,7 @@ import { createTransport, randomText } from './transport.js';
 import { VERSION } from './version.js';
 import { isTouchDevice } from './touch.js';
 import { HostSession, ClientSession, MAX_PLAYERS, cleanName } from './session.js';
+import { TEAMS } from './teams.js';
 
 const ERRORS = {
   'no-room': 'There is no room with this code.',
@@ -56,6 +57,7 @@ export class Online {
     $('#join-room').addEventListener('click', () => this.join());
     $('#open-local').addEventListener('click', () => {
       $('#local-powerups').appendChild($('#powerup-settings'));
+      game.ui.showTeams();
       game.ui.show('lobby');
     });
     $('#close-local').addEventListener('click', () => game.ui.show('home'));
@@ -75,7 +77,8 @@ export class Online {
     });
     $('#start-online').addEventListener('click', () => {
       game.audio.ensure();
-      if (!game.net.start()) $('#room-hint').textContent = 'You need a second player. Wait for a friend or add a bot.';
+      const problem = game.net.start();
+      if (problem) $('#room-hint').textContent = problem;
     });
     $('#bots-minus').addEventListener('click', () => { game.net.bots--; this.showRoster(); });
     $('#bots-plus').addEventListener('click', () => { game.net.bots++; this.showRoster(); });
@@ -205,16 +208,20 @@ export class Online {
       name.textContent = player.name;
       const note = document.createElement('span');
       note.className = 'online-note';
-      note.textContent = player.kind === 'bot' ? 'Bot' : player.cid === this.cid ? (i ? 'You' : 'You, host') : i ? '' : 'Host';
+      const team = player.team == null ? '' : `Team ${TEAMS[player.team].name}`;
+      const role = player.kind === 'bot' ? 'Bot' : player.cid === this.cid ? (i ? 'You' : 'You, host') : i ? '' : 'Host';
+      note.textContent = [role, team].filter(Boolean).join(' · ');
       const ping = document.createElement('span');
       setPing(ping, player.kind === 'bot' ? 0 : player.ping);
       row.append(dot, name, note, ping);
       list.appendChild(row);
     });
     if (this.host) {
-      $('#bot-count').textContent = session.bots;
-      $('#bots-minus').disabled = session.bots === 0;
-      $('#bots-plus').disabled = players.length >= MAX_PLAYERS;
+      const { teams } = this.game.ui; // 2 vs 2 sets the number of bots by itself
+      $('#bot-count').textContent = players.filter(player => player.kind === 'bot').length;
+      $('#bots-minus').disabled = teams || session.bots === 0;
+      $('#bots-plus').disabled = teams || players.length >= MAX_PLAYERS;
+      this.game.ui.showTeams();
       $('#start-online').disabled = players.length < 2;
       if (this.game.mode === 'lobby') session.publish();
     }

@@ -1,5 +1,6 @@
 import { POWER_TYPES } from './powerups.js';
 import { SPECIAL_ROUNDS } from './special.js';
+import { sidesOf, TEAM_PLAYERS, TEAMS } from './teams.js';
 
 export const ROSTER = [
   { name: 'Pinky', color: '#FF66CC', left: 'ArrowLeft', right: 'ArrowRight' },
@@ -43,8 +44,11 @@ export class UI {
     }));
     this.enabledPowerups = Object.fromEntries(POWER_TYPES.map(type => [type.id, true]));
     this.enabledRounds = Object.fromEntries(SPECIAL_ROUNDS.map(type => [type.id, true]));
+    this.teams = false;   // 2 vs 2
+    this.pairing = 0;     // who plays with whom
     this.roundsEnabled = true; // the switch for all special rounds
     try { this.roundsEnabled = localStorage.getItem('curve-fieber-rounds') !== 'off'; } catch { /* private mode */ }
+    this.everyRound = ''; // a special round chosen to come every time
     this.soundEnabled = true;
     this.musicChoice = null; // on or off once someone chose, otherwise the game decides
     try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
@@ -81,6 +85,7 @@ export class UI {
       checkbox.addEventListener('change', () => {
         player.enabled = checkbox.checked;
         row.classList.toggle('disabled', !player.enabled);
+        this.showTeams();
       });
       row.querySelector('.type-button').addEventListener('click', event => {
         player.kind = player.kind === 'human' ? 'bot' : 'human';
@@ -123,12 +128,32 @@ export class UI {
       });
       powerList.appendChild(button);
     });
+    document.querySelectorAll('#mode-choice button').forEach(button => {
+      button.onclick = () => {
+        this.teams = button.dataset.mode === 'teams';
+        // On one device, fill up to four players.
+        if (this.teams && this.screen === 'lobby') {
+          for (const box of playerList.querySelectorAll('input')) {
+            if (this.players.filter(p => p.enabled).length < TEAM_PLAYERS && !box.checked) box.click();
+          }
+        }
+        this.showTeams();
+        this.onTeams?.();
+      };
+    });
+    document.querySelector('#change-teams').onclick = () => {
+      this.pairing = (this.pairing + 1) % 3;
+      this.showTeams();
+      this.onTeams?.();
+    };
+    this.showTeams();
     const roundSwitch = document.querySelector('#rounds-switch');
     const roundList = document.querySelector('#round-toggle-list');
     const showRounds = () => {
       this.showOption(roundSwitch, this.roundsEnabled);
       roundSwitch.setAttribute('aria-checked', this.roundsEnabled);
       roundList.classList.toggle('hidden', !this.roundsEnabled);
+      document.querySelector('#every-round').classList.toggle('hidden', !this.roundsEnabled);
     };
     roundSwitch.onclick = () => {
       this.roundsEnabled = !this.roundsEnabled;
@@ -149,6 +174,13 @@ export class UI {
       });
       roundList.appendChild(button);
     });
+    const every = document.querySelector('#every-round select');
+    every.innerHTML = '<option value="">Off</option>' + SPECIAL_ROUNDS.map(type => `<option value="${type.id}">${type.label}</option>`).join('');
+    every.value = this.everyRound;
+    every.onchange = () => {
+      this.everyRound = every.value;
+      roundList.classList.toggle('overruled', !!every.value);
+    };
     // Preset buttons (filter-style pills) bulk-set all power-up toggles.
     const PRESETS = {
       all: POWER_TYPES.map(t => t.id),
@@ -174,6 +206,39 @@ export class UI {
       this.soundEnabled = !this.soundEnabled;
       this.showOption(event.currentTarget, this.soundEnabled);
     };
+  }
+
+  // The chosen mode, and in 2 vs 2 who plays with whom.
+  showTeams() {
+    document.querySelectorAll('#mode-choice button').forEach(button => {
+      const on = (button.dataset.mode === 'teams') === this.teams;
+      button.classList.toggle('chosen', on);
+      button.setAttribute('aria-pressed', on);
+    });
+    const players = this.teams && this.lobbyPlayers?.() || [];
+    const complete = players.length === TEAM_PLAYERS;
+    document.querySelector('#team-settings').classList.toggle('hidden', !this.teams);
+    document.querySelector('#change-teams').classList.toggle('hidden', !complete);
+    const list = document.querySelector('#team-list');
+    list.innerHTML = '';
+    if (!complete) {
+      list.textContent = `Exactly four players are needed, but there are ${players.length} now.`;
+      return;
+    }
+    TEAMS.forEach((team, i) => {
+      const box = document.createElement('div');
+      box.style.borderColor = team.color;
+      const title = document.createElement('b');
+      title.style.color = team.color;
+      title.textContent = `Team ${team.name}`;
+      box.append(title);
+      for (const player of players.filter(p => p.team === i)) {
+        const name = document.createElement('span');
+        name.textContent = player.name;
+        box.append(name);
+      }
+      list.append(box);
+    });
   }
 
   showOption(button, on) {
@@ -268,14 +333,29 @@ export class UI {
     document.querySelector('#goal-score').textContent = target;
     const list = document.querySelector('#score-list');
     list.innerHTML = '';
-    [...players].sort((a, b) => b.score - a.score).forEach(player => {
+    const addRow = (parent, player) => {
       const row = document.createElement('div');
       row.className = `score-row${player.alive ? '' : ' dead'}${player.wanted ? ' wanted' : ''}${player.score > player.shownScore ? ' gain' : ''}`;
       player.shownScore = player.score;
       row.innerHTML = `<span class="score-color" style="background:${player.color}"></span>
         <span class="score-name"></span><span class="score-value">${player.score}</span>`;
       row.querySelector('.score-name').textContent = player.name; // online names are typed by guests
-      list.appendChild(row);
-    });
+      parent.appendChild(row);
+    };
+    const teams = players[0]?.team != null;
+    list.classList.toggle('teams', teams);
+    if (!teams) {
+      [...players].sort((a, b) => b.score - a.score).forEach(player => addRow(list, player));
+      return;
+    }
+    // One block per team: the common points on top, the members below.
+    for (const side of sidesOf(players)) {
+      const block = document.createElement('div');
+      const gain = side.players.some(player => player.score > player.shownScore) ? ' gain' : '';
+      block.innerHTML = `<div class="score-row team-row${gain}" style="color:${side.color}"><span class="score-color" style="background:${side.color}"></span>
+        <span class="score-name">${side.name}</span><span class="score-value">${side.score}</span></div>`;
+      for (const player of side.players) addRow(block, player);
+      list.appendChild(block);
+    }
   }
 }

@@ -17,6 +17,7 @@ export class Player {
     this.remote = !!config.remote; // online: steered from another device
     this.alive = true;
     this.score = 0;
+    this.team = config.team ?? null; // 0 or 1 in 2 vs 2
     this.x = 0;
     this.y = 0;
     this.angle = 0;

@@ -21,6 +21,7 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | File | Purpose |
 | --- | --- |
 | `game.js`, `player.js`, `collision.js`, `powerups.js` | the game itself |
+| `teams.js` | 2 vs 2 |
 | `special.js` | special rounds, such as the earthquake; new ones are added here |
 | `bot.js` | route planning of the bots |
 | `touch.js` | on-screen steering |

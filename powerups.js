@@ -1,3 +1,5 @@
+import { areFoes } from './teams.js';
+
 // Icons come from ./textures/<file>_a.png (alpha cutouts). Types without a
 // texture fall back to the drawn circle + symbol.
 export const POWER_TYPES = [
@@ -143,14 +145,14 @@ export class PowerUpSystem {
       const pool = this.enabledTypes().filter(t => t.id !== 'random');
       if (pool.length) this.apply(pool[Math.floor(Math.random() * pool.length)], collector);
     }
-    if (type.id === 'speed-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'speedMult', 1.7));
-    if (type.id === 'slow-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'slowMult', 5));
-    if (type.id === 'fat-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'thicknessMult', 5));
-    if (type.id === 'reverse-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'reverse', 5));
-    if (type.id === 'sharp-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setCorners(p, 'sharp'));
-    if (type.id === 'diagonal-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setCorners(p, 'diagonal'));
+    if (type.id === 'speed-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'speedMult', 1.7));
+    if (type.id === 'slow-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'slowMult', 5));
+    if (type.id === 'fat-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'thicknessMult', 5));
+    if (type.id === 'reverse-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'reverse', 5));
+    if (type.id === 'sharp-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setCorners(p, 'sharp'));
+    if (type.id === 'diagonal-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setCorners(p, 'diagonal'));
     // Shorter than the other enemy debuffs: straight-line lockdown only.
-    if (type.id === 'no-steer-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'nosteer', 1.25));
+    if (type.id === 'no-steer-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'nosteer', 1.25));
     if (type.id === 'spawn-more') this.spawn(3 + Math.floor(Math.random() * 2));
     if (type.id === 'wall-pass') this.game.wallPassUntil = now + 6000;
     if (type.id === 'time-travel') this.game.timeTravel(collector);

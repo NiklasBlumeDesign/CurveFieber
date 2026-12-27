@@ -1,3 +1,5 @@
+import { areFoes } from './teams.js';
+
 // Bots look for a route the way a good player does: try many steering sequences
 // against the real trails, drop those that crash, and among the rest prefer the
 // one that keeps the most room to itself. Personality only shifts the taste
@@ -53,7 +55,7 @@ export class BotBrain {
     // One plan per frame at most: on a phone, several would make the picture stutter.
     if (state.replanIn <= 0 && this.plannedAt !== this.game.now) {
       this.plannedAt = this.game.now;
-      state.replanIn = this.game.frameTime > 21 ? REPLAN * 1.7 : REPLAN; // spare a phone that cannot keep up
+      state.replanIn = this.game.frameTime > 21 || this.game.forward > 1 ? REPLAN * 1.7 : REPLAN; // spare a phone that cannot keep up
       state.replanIn *= 1 + 1.5 * this.game.special.trouble; // what makes a round hard troubles bots as well
       this.refreshMap(now);
       state.plan = this.plan(player, state, now);
@@ -157,9 +159,11 @@ export class BotBrain {
     };
     self.throughTrails = Math.max(self.throughTrails, left('ghost') - .05);
     // While someone's line is magnetic, keep well away from lines.
-    self.lured = game.players.some(p => p !== player && p.alive && p.has('attract'));
+    self.lured = game.players.some(p => areFoes(p, player) && p.alive && p.has('attract'));
     self.bombs = game.bombs.map(bomb => ({ x: bomb.x, y: bomb.y, t: (bomb.at - now) / 1000 }));
-    const enemies = game.players.filter(p => p !== player && p.alive).map(p => this.predictEnemy(p));
+    const others = game.players.filter(p => p !== player && p.alive);
+    const enemies = others.map(p => this.predictEnemy(p)); // whom I must not hit
+    const rivals = enemies.filter((_, i) => areFoes(others[i], player)); // whose room I want
     const items = this.wantedItems(player, traits.powerups ?? .5);
 
     const start = {
@@ -197,7 +201,7 @@ export class BotBrain {
 
     // Territory: how much of the arena can I reach before anyone else?
     const aggression = traits.aggression ?? .5;
-    const baseEnemy = enemies.length ? this.spread(this.enemyTime, enemies, null) : null;
+    const baseEnemy = rivals.length ? this.spread(this.enemyTime, rivals, null) : null;
     let best = null;
     for (const route of routes) {
       route.score = this.preference(route, state) + route.item * 260;
@@ -211,7 +215,7 @@ export class BotBrain {
       let enemyRoom = 0;
       if (baseEnemy) {
         // My new trail stands in the others' way as well.
-        enemyRoom = this.spread(this.enemyTime, enemies, this.passTime).room;
+        enemyRoom = this.spread(this.enemyTime, rivals, this.passTime).room;
       }
       const own = this.spread(this.ownTime, [{ x: route.x, y: route.y, speed: this.speedAt(self, route.t), t: route.t }], this.passTime, true, baseEnemy && this.enemyTime);
       for (const at of route.cells) this.passTime[at.cell] = 0;

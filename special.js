@@ -103,8 +103,12 @@ export class SpecialRounds {
     this.seed = Math.floor(Math.random() * 1e9);
     this.burst = null;
     this.moveWalls(0);
-    const choices = SPECIAL_ROUNDS.filter(type => this.game.ui.roundsEnabled && this.game.ui.enabledRounds[type.id] && (!type.fits || type.fits(this.game)));
-    if (choices.length && this.normalRounds >= 1 && (this.normalRounds >= 4 || Math.random() < .4)) {
+    const { ui } = this.game;
+    const possible = SPECIAL_ROUNDS.filter(type => ui.roundsEnabled && (!type.fits || type.fits(this.game)));
+    const choices = possible.filter(type => ui.enabledRounds[type.id]);
+    const forced = possible.find(type => type.id === ui.everyRound);
+    if (forced) this.type = this.lastType = forced;
+    else if (choices.length && this.normalRounds >= 1 && (this.normalRounds >= 4 || Math.random() < .4)) {
       const others = choices.filter(type => type !== this.lastType);
       const from = others.length ? others : choices;
       this.type = this.lastType = from[Math.floor(Math.random() * from.length)];
@@ -128,7 +132,7 @@ export class SpecialRounds {
     const time = Number(state[1]);
     this.seed = Number(state[2]) || 0;
     const phase = time >= 0 ? 'on' : time === -1 ? 'soon' : 'over';
-    if (phase === 'on' && (this.phase !== 'on' || Math.abs(at - time - this.startedAt) > 250)) this.startedAt = at - time;
+    if (phase === 'on' && (this.phase !== 'on' || this.game.forward > 1 || Math.abs(at - time - this.startedAt) > 250)) this.startedAt = at - time;
     if (phase === 'soon') this.burst = null;
     this.phase = phase;
   }

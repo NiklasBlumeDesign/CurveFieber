@@ -1,5 +1,6 @@
 import { Player } from './player.js';
 import { POWER_TYPES } from './powerups.js';
+import { assignTeams, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
 import { TrailSender, TrailReceiver } from './trail-sync.js';
 
 // One phone (the host) runs the whole game. Guests send their steering and draw
@@ -45,11 +46,14 @@ export class HostSession {
     const humans = this.roster().slice(0, MAX_PLAYERS);
     this.bots = Math.max(0, Math.min(this.bots, MAX_PLAYERS - humans.length));
     const players = humans.map((human, i) => ({ ...human, color: this.game.ui.players[i].color, kind: 'human' }));
-    for (let i = 0; i < this.bots; i++) {
+    // 2 vs 2 fills up with bots by itself.
+    const { teams, pairing } = this.game.ui;
+    const bots = teams ? Math.max(0, TEAM_PLAYERS - humans.length) : this.bots;
+    for (let i = 0; i < bots; i++) {
       const slot = this.game.ui.players[players.length];
       players.push({ cid: null, name: slot.name, color: slot.color, kind: 'bot', personality: slot.personality, online: true });
     }
-    return players;
+    return teams ? assignTeams(players, pairing) : players;
   }
 
   receive(id, data) {
@@ -124,7 +128,7 @@ export class HostSession {
   // The moment on the guest's clock whose steering counts now. It follows changes of
   // the delay by running a little faster or slower: jumps would skip or repeat steering.
   guestTime(guest) {
-    const now = this.game.simNow;
+    const now = this.game.simNow - this.game.skew;
     const target = now - guest.offset - Math.max(15, Math.min(140, guest.late + 8));
     const gone = now - (guest.timeAt ?? now);
     guest.timeAt = now;
@@ -133,14 +137,16 @@ export class HostSession {
     return guest.time;
   }
 
+  // Returns what is in the way, if anything.
   start() {
     this.guests = this.guests.filter(guest => guest.online);
     const configs = this.lobbyPlayers().map(player => ({
       ...player, enabled: true, left: 'ArrowLeft', right: 'ArrowRight', remote: player.kind === 'human' && player.cid !== this.me.cid
     }));
-    if (configs.length < 2) return false;
+    if (this.game.ui.teams && configs.length !== TEAM_PLAYERS) return TEAM_ERROR;
+    if (configs.length < 2) return 'You need a second player. Wait for a friend or add a bot.';
     this.game.startMatch(configs, this.game.ui.enabledPowerups);
-    return true;
+    return '';
   }
 
   advance() {
@@ -214,8 +220,9 @@ export class HostSession {
     }
     const over = game.mode === 'roundover-message' || game.mode === 'matchover';
     game.roundMessage.dataset.sub = over ? (game.mode === 'matchover' ? 'Tap for a new match' : 'Tap for next round') : '';
-    if (game.now - this.lastPublish >= 32) {
-      this.lastPublish = game.now;
+    const now = performance.now(); // not the game's clock, which can run faster
+    if (now - this.lastPublish >= 32) {
+      this.lastPublish = now;
       this.publish();
     }
   }
@@ -227,7 +234,7 @@ export class HostSession {
     const message = {
       m: lobby ? 'lobby' : 'play',
       k: ++this.count,
-      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0]),
+      ro: players.map(p => [p.name, p.color, p.cid || '', p.kind === 'bot' ? 1 : 0, p.team ?? -1]),
       // Per player: the guest's last clock value, how long it waited here, and its ping.
       pi: players.map(p => {
         const guest = p.cid && this.guests.find(g => g.cid === p.cid);
@@ -259,7 +266,8 @@ export class HostSession {
     const text = game.roundMessage.textContent;
     Object.assign(message, {
       go: running ? 1 : 0,
-      h: Math.round(game.simNow), // the moment this describes
+      h: Math.round(game.simNow - game.skew), // the moment this describes
+      ff: Math.round(game.forward * 10) / 10,
       ps: game.players.map(p => this.playerState(p)),
       it: game.powerups.items.map(item => [POWER_TYPES.indexOf(item.type), Math.round(item.x), Math.round(item.y)]),
       wp: game.now < game.wallPassUntil ? 1 : 0,
@@ -337,7 +345,7 @@ export class ClientSession {
     this.count = data.k;
     this.lastHeard = performance.now();
     this.rosterRows = data.ro.slice(0, MAX_PLAYERS).map((row, i) => ({
-      ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human'
+      ping: number(data.pi?.[i]?.[2]), name: cleanName(row?.[0]), color: /^#[0-9a-f]{6}$/i.test(row?.[1]) ? row[1] : '#ffffff', cid: row?.[2] || null, kind: row?.[3] ? 'bot' : 'human', team: row?.[4] === 0 || row?.[4] === 1 ? row[4] : null
     }));
     this.measurePing(data);
     if (data.m !== 'play') {
@@ -428,6 +436,7 @@ export class ClientSession {
       .map(effect => ({ x: number(effect?.[0]), y: number(effect?.[1]), color: game.players[effect?.[2]]?.color || '#fff', at: game.now - number(effect?.[3]), size: number(effect?.[4]) || 48 }));
     game.bombs = (Array.isArray(data.bo) ? data.bo : [])
       .map(bomb => ({ x: number(bomb?.[0]), y: number(bomb?.[1]), at: game.now + number(bomb?.[2]) }));
+    game.forward = Math.max(1, Math.min(5, number(data.ff)));
     game.special.apply(data.sp, this.stateAt);
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     ['pickup', 'crash', 'win', 'beep', 'boom'].forEach((name, i) => {
@@ -553,7 +562,7 @@ export class ClientSession {
     if (!state.go || !player.alive || player.has('rewind')) return path;
     const own = player === this.own && until > 0;
     const from = own ? until : receivedAt;
-    const span = Math.max(0, Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from));
+    const span = Math.max(0, Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from)) * (own ? 1 : this.game.forward);
     const wallPass = player.has('ghost') || player.has('wallpass') || state.wp;
     for (let elapsed = STEP; elapsed <= span; elapsed += STEP) {
       const steer = own ? this.bitsAt(from + elapsed) : bits & 3;
