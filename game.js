@@ -329,6 +329,7 @@ class Game {
       status: { ...player.status },
       gapTimer: player.gapTimer,
       gapRemaining: player.gapRemaining,
+      gapThickness: player.gapThickness,
       leftPressed: player.leftPressed,
       rightPressed: player.rightPressed,
       lastSharpLeft: player.lastSharpLeft,
@@ -346,6 +347,7 @@ class Game {
       player.status = { ...source.status };
       player.gapTimer = source.gapTimer;
       player.gapRemaining = source.gapRemaining;
+      player.gapThickness = source.gapThickness;
       player.leftPressed = source.leftPressed;
       player.rightPressed = source.rightPressed;
       player.lastSharpLeft = source.lastSharpLeft;
@@ -739,12 +741,20 @@ class Game {
       player.y = ny;
       return;
     }
-    const movedDistance = Math.hypot(nx - ox, ny - oy);
     if (player.gapRemaining > 0) {
       // Gaps are measured in distance, not time: the physical hole in a trail is
-      // always the same size and independent of speed changes. Length scales with
-      // trail thickness so gaps widen/narrow when the curve gets fat/skinny.
-      player.gapRemaining -= movedDistance;
+      // always the same size and independent of speed changes. The end behind it has
+      // the thickness of now, which may have changed since the gap began.
+      const thickness = player.thickness();
+      player.gapRemaining += (thickness - player.gapThickness) / 2;
+      player.gapThickness = thickness;
+      const drawn = distance - Math.max(0, player.gapRemaining);
+      player.gapRemaining -= distance;
+      // The line goes on exactly where the gap ends, also in the middle of a step.
+      if (drawn > .01 && !wrapped) {
+        const part = drawn / distance;
+        this.drawTrail(player, nx - (nx - ox) * part, ny - (ny - oy) * part, nx, ny);
+      }
       player.x = nx;
       player.y = ny;
       return;
@@ -752,7 +762,8 @@ class Game {
     if (player.gapTimer === undefined) player.gapTimer = 2.5 + Math.random() * 1.5;
     player.gapTimer -= dt;
     if (player.gapTimer <= 0) {
-      player.gapRemaining = player.gapLength();
+      player.gapThickness = player.thickness();
+      player.gapRemaining = player.gapLength() - distance;
       player.gapTimer = 2.5 + Math.random() * 1.5;
       player.x = nx;
       player.y = ny;

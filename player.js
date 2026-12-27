@@ -1,3 +1,5 @@
+const GAP_OPENING = 17.5; // px between the two ends of a line at a gap
+
 export class Player {
   constructor(config, index) {
     this.id = index;
@@ -72,10 +74,10 @@ export class Player {
     if (this.has('slim')) thickness *= .5;
     return thickness;
   }
-  // Length of a gap in the trail. ~2.5x the current line width, so it always looks
-  // the same and widens/narrows when fat/skinny modifies the thickness.
+  // Way of the head without a line at a gap. The round ends of the line reach into it by
+  // half a thickness each, so the opening is the same for thin and fat curves.
   gapLength() {
-    return Math.max(10, this.thickness() * 2.5) * 1.07; // gaps 7% wider
+    return GAP_OPENING + this.thickness();
   }
   // Angle of one turn while a corner power-up is active, otherwise 0.
   cornerAngle() {

@@ -644,9 +644,10 @@ export class ClientSession {
         if (gapRemaining > 0) {
           gapRemaining -= distance;
           if (gapRemaining <= 0) gapTimer = Infinity; // the next gap is seconds away
+          draws = gapRemaining < -distance / 2 && !player.has('eraser');
         } else {
           gapTimer -= STEP;
-          if (gapTimer <= 0) gapRemaining = player.gapLength();
+          if (gapTimer <= 0) gapRemaining = player.gapLength() - distance;
           else draws = !player.has('eraser'); // it wipes out its own line as well
         }
       }
