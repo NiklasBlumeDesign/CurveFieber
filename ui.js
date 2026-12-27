@@ -206,11 +206,11 @@ export class UI {
       try { localStorage.setItem('curve-fieber-music', this.musicChoice); } catch { /* private mode */ }
       this.onMusic?.();
     };
-    document.querySelector('#song-button').onclick = () => {
-      this.song = SONGS[(SONGS.indexOf(this.song) + 1) % SONGS.length];
-      try { localStorage.setItem('curve-fieber-song', this.song.id); } catch { /* private mode */ }
-      this.onSong?.();
-    };
+    const songButton = document.querySelector('#song-button');
+    songButton.onclick = () => this.toggleSongList();
+    document.addEventListener('pointerdown', event => {
+      if (!event.target.closest?.('#song-list, #song-button')) this.toggleSongList(false);
+    });
     document.querySelector('#sound-toggle').onclick = event => {
       this.soundEnabled = !this.soundEnabled;
       this.showOption(event.currentTarget, this.soundEnabled);
@@ -248,6 +248,34 @@ export class UI {
       }
       list.append(box);
     });
+  }
+
+  // The songs to choose from, right below the button if there is room.
+  toggleSongList(open) {
+    const list = document.querySelector('#song-list');
+    const button = document.querySelector('#song-button');
+    open ??= list.classList.contains('hidden');
+    list.classList.toggle('hidden', !open);
+    button.setAttribute('aria-expanded', open);
+    if (!open) return;
+    list.replaceChildren(...SONGS.map(song => {
+      const row = document.createElement('button');
+      row.textContent = song.name;
+      row.classList.toggle('chosen', song === this.song);
+      row.onclick = () => {
+        this.toggleSongList(false);
+        if (song === this.song) return;
+        this.song = song;
+        try { localStorage.setItem('curve-fieber-song', song.id); } catch { /* private mode */ }
+        this.onSong?.();
+      };
+      return row;
+    }));
+    const edge = 8;
+    const at = button.getBoundingClientRect();
+    list.style.maxHeight = `${window.innerHeight - edge * 2}px`;
+    list.style.left = `${Math.max(edge, Math.min(at.left, window.innerWidth - edge - list.offsetWidth))}px`;
+    list.style.top = `${Math.max(edge, Math.min(at.bottom, window.innerHeight - edge - list.offsetHeight))}px`;
   }
 
   showOption(button, on) {
@@ -328,6 +356,7 @@ export class UI {
       document.querySelector(`#${id}`).classList.toggle('hidden', id !== screen);
     }
     this.showLobbyError('');
+    this.toggleSongList(false);
     this.onMusic?.();
   }
   showGame() { this.show('game-screen'); }

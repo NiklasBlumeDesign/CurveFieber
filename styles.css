@@ -305,6 +305,11 @@ body {
   visibility: hidden;
 }
 
+#song-list { position: fixed; z-index: 4; overflow-y: auto; border: 2px solid #e5c100; background: #000; }
+#song-list button { display: block; width: 100%; min-height: 38px; padding: 0 16px; border: 0; background: transparent; color: #e5c100; font: 700 14px Arial, Helvetica, sans-serif; text-align: left; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
+#song-list button:hover { background: #222; }
+#song-list button.chosen { background: #66aaff; color: #000; }
+
 @media (max-width: 900px) {
   .player-row { grid-template-columns: 44px 36px 1fr 90px 90px 90px auto; }
   .power-grid { grid-template-columns: repeat(2, 1fr); }
