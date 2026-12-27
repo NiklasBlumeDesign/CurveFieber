@@ -7,21 +7,24 @@ import { isTouchDevice } from './touch.js';
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
+const LIGHT = 160;
 export const SPECIAL_ROUNDS = [
-  { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: 160 },
+  { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: LIGHT },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
   { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) }
 ];
 
 // What power-ups do to the whole arena, in any round. The host starts them with
 // `game.special.start('its id')`; guests learn when that was, and a random number.
-const ARENA_EFFECTS = ['earthquake', 'shrink', 'carousel'];
+const ARENA_EFFECTS = ['earthquake', 'shrink', 'carousel', 'blackout'];
 const SHRINK_TIME = 8;    // seconds the walls move after a power-up; then they stay there
 const SHRINK_SPEED = 10;  // px per second, on top of what the round does
 const MAX_INSET = 450;
 const TURN_TIME = 15;     // seconds for the one turn of the arena
 const TURN_RAMP = 3;      // of these to get going, and as many to come to a stop
 const QUAKE_TIME = 6;     // no new tremor starts after this many seconds
+const DARK_TIME = 10;     // seconds until it is bright again
+const DUSK = 1.2;         // seconds it takes to get dark, and bright again
 
 // How far the one turn has got after t seconds, in degrees.
 function turned(t) {
@@ -100,6 +103,7 @@ export class SpecialRounds {
     this.lastType = null;
     this.burst = null;        // the tremor that was heard last
     this.trouble = 0;         // how much the bots are bothered right now
+    this.dark = 0;            // 0 is bright, 1 is a full blackout
     this.wallSpeed = 0;       // of walls that close in, in px per second
     this.angle = 0;           // of the arena, in degrees
     this.moveWalls(0);
@@ -127,7 +131,7 @@ export class SpecialRounds {
   }
 
   // How far everyone can see, in px.
-  get sight() { return this.phase === 'on' && this.type?.light || Infinity; }
+  get sight() { return this.dark > .5 ? LIGHT : Infinity; }
 
   // A power-up does something to the whole arena.
   start(id) {
@@ -186,6 +190,7 @@ export class SpecialRounds {
     let inset = type?.inset?.(since(this.startedAt)) || 0;
     let angle = 0;
     let shake = null;
+    let dark = type?.light ? since(this.startedAt) / DUSK : 0;
     this.wallSpeed = inset ? 6 : 0;
     for (const effect of this.effects) {
       const t = since(effect.at);
@@ -193,10 +198,12 @@ export class SpecialRounds {
         inset += SHRINK_SPEED * Math.max(0, Math.min(SHRINK_TIME, t));
         if (t < SHRINK_TIME) this.wallSpeed += SHRINK_SPEED;
       }
+      if (effect.id === 'blackout') dark = Math.max(dark, Math.min(t, DARK_TIME - t) / DUSK);
       if (effect.id === 'carousel') angle += turned(t);
       if (effect.id === 'earthquake') shake = earthquake(t, effect.seed); // the newest one counts
     }
     if (inset >= MAX_INSET) this.wallSpeed = 0;
+    this.dark = on ? Math.max(0, Math.min(1, dark)) : 0;
     if (!on) shake = null;
     this.trouble = Math.max(Math.min(1.3, shake?.strength || 0), on && angle ? .3 : 0);
     // Once the round is over, a turned arena and moved walls stay as they were.
@@ -268,14 +275,14 @@ export class SpecialRounds {
   }
 
   drawDarkness(ctx) {
-    const radius = this.phase === 'on' && this.type?.light;
-    if (!radius) return;
+    if (!this.dark) return;
     const { game } = this;
+    const radius = LIGHT;
     // Whoever is out sees what the others at this screen see, or everything.
     const own = game.players.filter(player => !player.bot && !player.remote && player.alive);
     if (!own.length) return;
     ctx.save();
-    ctx.globalAlpha = Math.min(1, (game.now - this.startedAt) / 1200);
+    ctx.globalAlpha = this.dark;
     if (own.length === 1) {
       const { x, y } = own[0];
       ctx.fillStyle = '#000';
