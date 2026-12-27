@@ -10,6 +10,8 @@ import { Online } from './online.js';
 const TIME_TRAVEL = 2000;     // ms
 const PORTAL_TIME = 12000;    // ms
 export const PORTAL_RADIUS = 26;
+const BOMB_FUSE = 3000;       // ms
+const BOMB_RADIUS = 130;
 
 class Game {
   constructor() {
@@ -55,6 +57,7 @@ class Game {
     this.simNow = this.now;   // time of the physics step being computed
     this.net = null;          // HostSession or ClientSession while playing online
     this.portals = null;      // { until, gates: [{x, y}, {x, y}] }
+    this.bombs = [];          // { x, y, at }: `at` is when it goes off
     this.effects = [];
     this.sfxCount = { pickup: 0, crash: 0, win: 0 };
     this.touch = new TouchControls(this);
@@ -161,7 +164,8 @@ class Game {
     this.powerups.reset();
     this.wallPassUntil = 0;
     this.portals = null;
-    this.effects = []; // short flashes: { x, y, color, at }
+    this.bombs = [];
+    this.effects = []; // short flashes: { x, y, color, at, size }
     this.deathOrder = []; // players listed first die first; last survivor/winner wins the round
     this.players.forEach(p => {
       const position = this.findSpawn();
@@ -374,6 +378,7 @@ class Game {
     if (this.now < this.startAt) return;
     this.roundMessage.textContent = '';
     this.powerups.update();
+    this.explodeBombs();
 
     for (const player of this.players) {
       if (!player.alive) continue;
@@ -434,9 +439,39 @@ class Game {
     if (alive.length <= 1) this.finishRound(alive);
   }
 
-  flash(x, y, color) {
+  flash(x, y, color, size = 48) {
     this.effects = this.effects.filter(effect => this.now - effect.at < 600);
-    this.effects.push({ x, y, color, at: this.now });
+    this.effects.push({ x, y, color, at: this.now, size });
+  }
+
+  dropBomb(player) {
+    this.bombs.push({ x: player.x, y: player.y, at: this.now + BOMB_FUSE });
+  }
+
+  // Bombs only tear holes into lines; curves pass unharmed.
+  explodeBombs() {
+    if (!this.bombs.some(bomb => this.now >= bomb.at)) return;
+    for (const bomb of this.bombs) {
+      if (this.now < bomb.at) continue;
+      this.world.removeNear(bomb.x, bomb.y, BOMB_RADIUS);
+      this.flash(bomb.x, bomb.y, '#ffffff', BOMB_RADIUS);
+      this.sfx('crash');
+    }
+    this.bombs = this.bombs.filter(bomb => this.now < bomb.at);
+    this.trailCanvasDirty = true;
+  }
+
+  // Marks whoever leads. With a tie, chance decides between the leaders.
+  placeBounty() {
+    if (this.players.some(p => p.alive && p.wanted)) return;
+    const alive = this.players.filter(p => p.alive);
+    const top = Math.max(...alive.map(p => p.score));
+    const leaders = alive.filter(p => p.score === top);
+    if (!leaders.length) return;
+    const target = leaders[Math.floor(Math.random() * leaders.length)];
+    target.wanted = true;
+    this.flash(target.x, target.y, '#ffe800', 90);
+    this.ui.updateScores(this.players);
   }
 
   timeTravel(player) {
@@ -849,6 +884,12 @@ class Game {
     player.alive = false;
     this.deathOrder.push(player);
     this.sfx('crash');
+    if (player.wanted) {
+      player.wanted = false;
+      for (const other of this.players) if (other !== player) other.score++;
+      this.flash(player.x, player.y, '#ffe800', 90);
+      this.ui.updateScores(this.players);
+    }
   }
 
   finishRound(survivors) {
@@ -938,6 +979,51 @@ class Game {
     ctx.restore();
   }
 
+  drawBombs(ctx) {
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 22px Arial';
+    for (const bomb of this.bombs) {
+      const left = Math.max(0, bomb.at - this.now);
+      ctx.strokeStyle = '#ff8a2a';
+      ctx.lineWidth = 2;
+      ctx.globalAlpha = .35 + .25 * Math.cos(left / 1000 * Math.PI * 4);
+      ctx.beginPath();
+      ctx.arc(bomb.x, bomb.y, BOMB_RADIUS, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = '#26262b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(bomb.x, bomb.y, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#fff';
+      ctx.fillText(String(Math.ceil(left / 1000)), bomb.x, bomb.y + 1);
+    }
+    ctx.restore();
+  }
+
+  // Crosshairs around the curve with the bounty.
+  drawBounty(ctx, player) {
+    const radius = player.thickness() / 2 + 17;
+    ctx.save();
+    ctx.translate(player.x, player.y);
+    ctx.rotate(this.now / 900);
+    ctx.strokeStyle = '#ffe800';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(0, 0, radius, 0, Math.PI * 2);
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.moveTo(radius - 6, 0);
+      ctx.lineTo(radius + 7, 0);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+
   drawEffects(ctx) {
     ctx.save();
     ctx.lineWidth = 4;
@@ -947,7 +1033,7 @@ class Game {
       ctx.globalAlpha = 1 - progress;
       ctx.strokeStyle = effect.color;
       ctx.beginPath();
-      ctx.arc(effect.x, effect.y, 8 + progress * 40, 0, Math.PI * 2);
+      ctx.arc(effect.x, effect.y, 8 + progress * (effect.size - 8), 0, Math.PI * 2);
       ctx.stroke();
     }
     ctx.restore();
@@ -987,10 +1073,12 @@ class Game {
     this.ctx.strokeRect(inset, inset, this.width - this.ctx.lineWidth, this.height - this.ctx.lineWidth);
     this.ctx.restore();
 
+    this.drawBombs(this.ctx);
     this.drawEffects(this.ctx);
 
     for (const player of this.players) {
       if (!player.alive) continue;
+      if (player.wanted) this.drawBounty(this.ctx, player);
       // Eraser: paint out touched trail pixels and draw the surrounding white circle.
       const eraserR = player.has('eraser') ? this.eraserRadius(player) : 0;
       if (eraserR) {

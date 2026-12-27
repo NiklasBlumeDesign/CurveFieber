@@ -265,8 +265,10 @@ export class HostSession {
       wp: game.now < game.wallPassUntil ? 1 : 0,
       po: game.portals && game.now < game.portals.until
         ? [...game.portals.gates.flatMap(gate => [Math.round(gate.x), Math.round(gate.y)]), Math.round(game.portals.until - game.now)] : 0,
+      bo: game.bombs.map(bomb => [Math.round(bomb.x), Math.round(bomb.y), Math.round(bomb.at - game.now)]),
+      wa: game.players.findIndex(p => p.alive && p.wanted),
       ef: game.effects.filter(effect => game.now - effect.at < 500)
-        .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at)]).slice(-6),
+        .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at), effect.size]).slice(-6),
       sc: game.players.map(p => p.score),
       fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
@@ -422,17 +424,20 @@ export class ClientSession {
     const po = Array.isArray(data.po) ? data.po.map(number) : null;
     game.portals = po ? { until: game.now + po[4], gates: [{ x: po[0], y: po[1] }, { x: po[2], y: po[3] }] } : null;
     game.effects = (Array.isArray(data.ef) ? data.ef : [])
-      .map(effect => ({ x: number(effect?.[0]), y: number(effect?.[1]), color: game.players[effect?.[2]]?.color || '#fff', at: game.now - number(effect?.[3]) }));
+      .map(effect => ({ x: number(effect?.[0]), y: number(effect?.[1]), color: game.players[effect?.[2]]?.color || '#fff', at: game.now - number(effect?.[3]), size: number(effect?.[4]) || 48 }));
+    game.bombs = (Array.isArray(data.bo) ? data.bo : [])
+      .map(bomb => ({ x: number(bomb?.[0]), y: number(bomb?.[1]), at: game.now + number(bomb?.[2]) }));
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     if (this.sounds && game.ui.soundEnabled) {
       ['pickup', 'crash', 'win'].forEach((name, i) => { if (fx[i] > this.sounds[i]) game.audio[name](); });
     }
     this.sounds = fx;
-    const scoreKey = JSON.stringify([data.sc, this.rosterKey, data.ps.map(p => p[4] & 32)]);
+    const scoreKey = JSON.stringify([data.sc, data.wa, this.rosterKey, data.ps.map(p => p[4] & 32)]);
     if (scoreKey !== this.scoreKey) {
       this.scoreKey = scoreKey;
       game.players.forEach((player, i) => {
         player.score = number(data.sc?.[i]);
+        player.wanted = data.wa === i;
         player.alive = !!(data.ps[i][4] & 32);
       });
       game.ui.updateScores(game.players);

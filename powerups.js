@@ -27,6 +27,10 @@ export const POWER_TYPES = [
   { id: 'switch', name: 'Switch', border: '#3399ff', kind: 'global', symbol: '⇄', icon: './textures/switch_blue_a.png' },
   // Two linked gates: whoever drives into one comes out of the other.
   { id: 'portals', name: 'Portals', border: '#3399ff', kind: 'global', symbol: '∞', icon: './textures/portals_blue_a.png' },
+  // Ticks where it was picked up, then tears a round hole into all lines.
+  { id: 'bomb', name: 'Bomb', border: '#3399ff', kind: 'global', symbol: '✹', icon: './textures/bomb_blue_a.png' },
+  // Marks the leader: a crash gives everyone else a point.
+  { id: 'bounty', name: 'Bounty', border: '#3399ff', kind: 'global', symbol: '◎', icon: './textures/bounty_blue_a.png' },
   { id: 'random', name: 'Random', border: '#e5c100', kind: 'self', symbol: '?', icon: './textures/random_a.png' }
 ];
 
@@ -147,6 +151,8 @@ export class PowerUpSystem {
     if (type.id === 'wall-pass') this.game.wallPassUntil = now + 6000;
     if (type.id === 'time-travel') this.game.timeTravel(collector);
     if (type.id === 'portals') this.game.openPortals();
+    if (type.id === 'bomb') this.game.dropBomb(collector);
+    if (type.id === 'bounty') this.game.placeBounty();
     if (type.id === 'switch') this.game.switchPlayers();
   }
 }

@@ -122,7 +122,7 @@ export class UI {
     const PRESETS = {
       all: POWER_TYPES.map(t => t.id),
       none: [],
-      'only-new': ['no-steer-enemies', 'eraser-self', 'magnet-self', 'time-travel', 'portals', 'diagonal-self', 'diagonal-enemies'],
+      'only-new': ['no-steer-enemies', 'eraser-self', 'magnet-self', 'time-travel', 'portals', 'diagonal-self', 'diagonal-enemies', 'bomb', 'bounty'],
     };
     document.querySelectorAll('#power-presets .preset-button').forEach(btn => {
       btn.addEventListener('click', () => {
@@ -232,7 +232,7 @@ export class UI {
     list.innerHTML = '';
     [...players].sort((a, b) => b.score - a.score).forEach(player => {
       const row = document.createElement('div');
-      row.className = `score-row${player.alive ? '' : ' dead'}`;
+      row.className = `score-row${player.alive ? '' : ' dead'}${player.wanted ? ' wanted' : ''}`;
       row.innerHTML = `<span class="score-color" style="background:${player.color}"></span>
         <span class="score-name"></span><span class="score-value">${player.score}</span>`;
       row.querySelector('.score-name').textContent = player.name; // online names are typed by guests
