@@ -348,8 +348,13 @@ class Game {
       });
     });
 
+    // A segment on the edge of a grid cell is in several buckets, but must change
+    // hands only once.
+    const done = new Set();
     for (const bucket of this.world.grid.values()) {
       for (const segment of bucket) {
+        if (done.has(segment)) continue;
+        done.add(segment);
         const identity = segment.trailIdentity ?? segment.owner;
         const target = reassignment.get(identity);
         if (!target) continue;
@@ -365,6 +370,7 @@ class Game {
     // even after repeated switches.
     this.trailCanvasDirty = true;
 
+    this.bots.states.clear(); // plans were made for another place
     this.world.refreshImmunity(this.now);
   }
 
