@@ -270,7 +270,8 @@ export class UI {
     list.innerHTML = '';
     [...players].sort((a, b) => b.score - a.score).forEach(player => {
       const row = document.createElement('div');
-      row.className = `score-row${player.alive ? '' : ' dead'}${player.wanted ? ' wanted' : ''}`;
+      row.className = `score-row${player.alive ? '' : ' dead'}${player.wanted ? ' wanted' : ''}${player.score > player.shownScore ? ' gain' : ''}`;
+      player.shownScore = player.score;
       row.innerHTML = `<span class="score-color" style="background:${player.color}"></span>
         <span class="score-name"></span><span class="score-value">${player.score}</span>`;
       row.querySelector('.score-name').textContent = player.name; // online names are typed by guests

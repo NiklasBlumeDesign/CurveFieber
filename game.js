@@ -193,7 +193,6 @@ class Game {
     this.portals = null;
     this.bombs = [];
     this.effects = []; // short flashes: { x, y, color, at, size }
-    this.deathOrder = []; // players listed first die first; last survivor/winner wins the round
     this.players.forEach(p => {
       const position = this.findSpawn();
       p.reset(position.x, position.y, position.angle);
@@ -1060,26 +1059,25 @@ class Game {
   kill(player) {
     if (!player.alive) return;
     player.alive = false;
-    this.deathOrder.push(player);
     this.sfx('crash');
+    this.scoreDeath(player);
     if (player.wanted) {
       player.wanted = false;
       for (const other of this.players) if (other !== player) other.score++;
       this.flash(player.x, player.y, '#ffe800', 90);
-      this.ui.updateScores(this.players);
     }
+    this.ui.updateScores(this.players);
+  }
+
+  // Points count at once: whoever outlives someone gets one. So the last survivor
+  // ends up with N-1 points, the one before with N-2, and the first to crash with 0.
+  scoreDeath(player) {
+    for (const other of this.players) if (other !== player && other.alive) other.score++;
   }
 
   finishRound(survivors) {
     if (this.mode !== 'playing') return;
     this.bombs = [];
-    // Placement scoring: winner gets N-1 points, next N-2, ... last place 0.
-    const n = this.players.length;
-    const standings = [...survivors];
-    for (let i = this.deathOrder.length - 1; i >= 0; i--) standings.push(this.deathOrder[i]);
-    standings.forEach((player, i) => {
-      player.score += Math.max(0, n - 1 - i);
-    });
     this.ui.updateScores(this.players);
 
     const sorted = [...this.players].sort((a, b) => b.score - a.score);

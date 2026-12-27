@@ -167,11 +167,11 @@ export class HostSession {
   // Called by the game when a new round is set up: count down, then go.
   roundReset() {
     this.goAt = this.game.now + COUNTDOWN;
-    for (const player of this.game.players) {
-      if (this.isPresent(player)) continue;
-      player.alive = false;
-      this.game.deathOrder.push(player);
-    }
+    const absent = this.game.players.filter(player => !this.isPresent(player));
+    if (!absent.length) return;
+    for (const player of absent) player.alive = false;
+    for (const player of absent) this.game.scoreDeath(player);
+    this.game.ui.updateScores(this.game.players);
   }
 
   trailsCleared() {
