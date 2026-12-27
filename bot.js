@@ -16,7 +16,7 @@ const SQRT2 = Math.SQRT2;
 const ITEM_VALUE = {
   'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'eraser-self': 1.2,
   'magnet-self': 1.2, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
-  'sharp-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, random: .6
+  'sharp-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, random: .6
 };
 
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));
@@ -154,7 +154,7 @@ export class BotBrain {
 
     const start = {
       x: player.x, y: player.y, angle: player.angle, t: 0, turns: [], holds: [], path: [],
-      clear: 0, steps: 0, item: 0, taken: null, tight: 0
+      clear: 0, steps: 0, item: 0, taken: null, tight: 0, safeUntil: (player.switchImmuneUntil - now) / 1000
     };
     const carried = this.continuePlan(state, start, self, enemies, items);
     let routes = [start];
@@ -241,7 +241,7 @@ export class BotBrain {
     const { game } = this;
     const child = {
       x: route.x, y: route.y, angle: route.angle, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
-      path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, dead: false
+      path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, safeUntil: route.safeUntil, dead: false
     };
     if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * Math.PI / 2;
     const immune = game.world.immuneMs / 1000;
@@ -255,6 +255,15 @@ export class BotBrain {
       let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
       let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
       child.angle += bend;
+      const exit = game.portalExit(x, y, child.angle, self.now + t * 1000);
+      if (exit) {
+        child.x = exit.x;
+        child.y = exit.y;
+        child.safeUntil = t + .2;
+        child.path.push({ ...exit, t });
+        child.steps++;
+        continue;
+      }
       let radius = self.player.baseRadius;
       if (self.fat > t) radius *= 2;
       if (self.slim > t) radius *= .5;
@@ -267,7 +276,7 @@ export class BotBrain {
         return child;
       }
       let gap = Math.min(60, self.throughWalls > t ? 60 : edge);
-      if (self.throughTrails <= t) {
+      if (self.throughTrails <= t && child.safeUntil <= t) {
         const clear = this.clearanceAt(x, y) - radius;
         if (clear < 9 && game.world.collides(self.player, x, y, radius + 1, self.now + t * 1000)) child.dead = true;
         if (clear < gap) gap = Math.max(0, clear);

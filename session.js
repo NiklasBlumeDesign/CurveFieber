@@ -247,6 +247,10 @@ export class HostSession {
       ps: game.players.map(p => this.playerState(p)),
       it: game.powerups.items.map(item => [POWER_TYPES.indexOf(item.type), Math.round(item.x), Math.round(item.y)]),
       wp: game.now < game.wallPassUntil ? 1 : 0,
+      po: game.portals && game.now < game.portals.until
+        ? [...game.portals.gates.flatMap(gate => [Math.round(gate.x), Math.round(gate.y)]), Math.round(game.portals.until - game.now)] : 0,
+      ef: game.effects.filter(effect => game.now - effect.at < 500)
+        .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at)]).slice(-6),
       sc: game.players.map(p => p.score),
       fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
@@ -391,6 +395,10 @@ export class ClientSession {
     game.powerups.items = (Array.isArray(data.it) ? data.it : [])
       .filter(item => POWER_TYPES[item?.[0]])
       .map(item => ({ type: POWER_TYPES[item[0]], x: number(item[1]), y: number(item[2]) }));
+    const po = Array.isArray(data.po) ? data.po.map(number) : null;
+    game.portals = po ? { until: game.now + po[4], gates: [{ x: po[0], y: po[1] }, { x: po[2], y: po[3] }] } : null;
+    game.effects = (Array.isArray(data.ef) ? data.ef : [])
+      .map(effect => ({ x: number(effect?.[0]), y: number(effect?.[1]), color: game.players[effect?.[2]]?.color || '#fff', at: game.now - number(effect?.[3]) }));
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     if (this.sounds && game.ui.soundEnabled) {
       ['pickup', 'crash', 'win'].forEach((name, i) => { if (fx[i] > this.sounds[i]) game.audio[name](); });
@@ -533,6 +541,13 @@ export class ClientSession {
       const distance = player.speed() * STEP / 1000;
       let nx = player.x + Math.cos(player.angle) * distance;
       let ny = player.y + Math.sin(player.angle) * distance;
+      const exit = this.game.portalExit(nx, ny, player.angle);
+      if (exit) {
+        player.x = exit.x;
+        player.y = exit.y;
+        path.push({ ...exit, draws: false });
+        continue;
+      }
       if (wallPass) {
         nx = (nx + this.game.width) % this.game.width;
         ny = (ny + this.game.height) % this.game.height;

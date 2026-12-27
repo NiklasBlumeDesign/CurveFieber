@@ -117,7 +117,7 @@ export class CollisionWorld {
     const mx = (s.ax + s.bx) / 2;
     const my = (s.ay + s.by) / 2;
     const mk = (ax, ay, bx, by) => {
-      const c = { owner: s.owner, ax, ay, bx, by, radius: s.radius, born: s.born, color: s.color, noSelfWarpUntil: s.noSelfWarpUntil };
+      const c = { owner: s.owner, ax, ay, bx, by, radius: s.radius, born: s.born, drawn: s.drawn, color: s.color, noSelfWarpUntil: s.noSelfWarpUntil };
       // Each half's own length becomes its new "normal" reference. This keeps the
       // split stable — children won't re-trigger the >10x check on the next bake
       // pass (which would exponentially explode the point count). They only split
@@ -205,6 +205,21 @@ export class CollisionWorld {
     }
     for (const segment of touched) this.touch(segment);
     return touched;
+  }
+
+  // Time travel: delete what one owner drew after a moment.
+  removeDrawnAfter(ownerId, time) {
+    const removed = new Set();
+    for (const [key, bucket] of this.grid) {
+      const kept = bucket.filter(s => s.owner !== ownerId || !(s.drawn > time));
+      if (kept.length === bucket.length) continue;
+      bucket.forEach(s => { if (s.owner === ownerId && s.drawn > time) removed.add(s); });
+      this.grid.set(key, kept);
+    }
+    for (const segment of removed) {
+      segment.erased = true;
+      this.touch(segment);
+    }
   }
 
   segmentDistance(px, py, ax, ay, bx, by) {

@@ -29,6 +29,7 @@ export class Player {
     this.trailVisualColor = this.color;
     this.trailIdentity = this.id;
     this.status = {};
+    this.history = []; // where the head was during the last seconds, for time travel
     this.resetTick = 0; // bumped on every spawn — lets bots freshen per-round state
   }
 
@@ -41,6 +42,7 @@ export class Player {
     this.rightPressed = false;
     this.switchImmuneUntil = 0;
     this.status = {};
+    this.history = [];
     this.resetTick++;
   }
 

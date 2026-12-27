@@ -11,6 +11,8 @@ export const POWER_TYPES = [
   // Force field with linear falloff that repels other players' headings.
   { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', symbol: '◎', icon: './textures/magnet_green_a.png' },
   { id: 'wall-self', name: 'Wall Pass (Self)', border: '#00e640', kind: 'self', symbol: '↔', icon: './textures/through_wall_green_a.png' },
+  // Back to where the curve was two seconds ago; the line drawn since then vanishes.
+  { id: 'time-travel', name: 'Time Travel', border: '#00e640', kind: 'self', symbol: '«', icon: './textures/time_travel_green_a.png' },
   { id: 'speed-enemies', name: 'Enemy Speed', border: '#ff2a2a', kind: 'enemy', symbol: '>>', icon: './textures/fast_red_a.png' },
   { id: 'slow-enemies', name: 'Enemy Slow', border: '#ff2a2a', kind: 'enemy', symbol: '||', icon: './textures/slow_red_a.png' },
   { id: 'fat-enemies', name: 'Fat', border: '#ff2a2a', kind: 'enemy', symbol: 'O', icon: './textures/bigger_red_a.png' },
@@ -21,6 +23,8 @@ export const POWER_TYPES = [
   { id: 'spawn-more', name: 'More', border: '#3399ff', kind: 'global', symbol: '+', icon: './textures/more_items_blue_a.png' },
   { id: 'wall-pass', name: 'Wall Pass', border: '#3399ff', kind: 'global', symbol: '↔', icon: './textures/through_wall_blue_a.png' },
   { id: 'switch', name: 'Switch', border: '#3399ff', kind: 'global', symbol: '⇄', icon: './textures/switch_blue_a.png' },
+  // Two linked gates: whoever drives into one comes out of the other.
+  { id: 'portals', name: 'Portals', border: '#3399ff', kind: 'global', symbol: '∞', icon: './textures/portals_blue_a.png' },
   { id: 'random', name: 'Random', border: '#e5c100', kind: 'self', symbol: '?', icon: './textures/random_a.png' }
 ];
 
@@ -132,6 +136,8 @@ export class PowerUpSystem {
     if (type.id === 'no-steer-enemies') this.game.players.forEach(p => p !== collector && p.alive && this.setTimed(p, 'nosteer', 1.25));
     if (type.id === 'spawn-more') this.spawn(3 + Math.floor(Math.random() * 2));
     if (type.id === 'wall-pass') this.game.wallPassUntil = now + 6000;
+    if (type.id === 'time-travel') this.game.timeTravel(collector);
+    if (type.id === 'portals') this.game.openPortals();
     if (type.id === 'switch') this.game.switchPlayers();
   }
 }

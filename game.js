@@ -7,6 +7,10 @@ import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
 import { Online } from './online.js';
 
+const TIME_TRAVEL = 2000;     // ms
+const PORTAL_TIME = 12000;    // ms
+export const PORTAL_RADIUS = 26;
+
 class Game {
   constructor() {
     this.canvas = document.querySelector('#game-canvas');
@@ -49,6 +53,8 @@ class Game {
     this.roundMessage = document.querySelector('#round-message');
     this.simNow = this.now;   // time of the physics step being computed
     this.net = null;          // HostSession or ClientSession while playing online
+    this.portals = null;      // { until, gates: [{x, y}, {x, y}] }
+    this.effects = [];
     this.sfxCount = { pickup: 0, crash: 0, win: 0 };
     this.touch = new TouchControls(this);
     this.online = new Online(this);
@@ -153,6 +159,8 @@ class Game {
     this.trailCtx.restore();
     this.powerups.reset();
     this.wallPassUntil = 0;
+    this.portals = null;
+    this.effects = []; // short flashes: { x, y, color, at }
     this.deathOrder = []; // players listed first die first; last survivor/winner wins the round
     this.players.forEach(p => {
       const position = this.findSpawn();
@@ -286,6 +294,7 @@ class Game {
       player.angle = source.angle;
       // Only a brief 100 ms grace is needed after the one-second visual pause.
       player.switchImmuneUntil = this.switchPauseUntil + 100;
+      player.history = []; // the past belongs to another curve now
       player.status = { ...source.status };
       player.gapTimer = source.gapTimer;
       player.gapRemaining = source.gapRemaining;
@@ -413,6 +422,57 @@ class Game {
     if (alive.length <= 1) this.finishRound(alive);
   }
 
+  flash(x, y, color) {
+    this.effects = this.effects.filter(effect => this.now - effect.at < 600);
+    this.effects.push({ x, y, color, at: this.now });
+  }
+
+  timeTravel(player) {
+    const then = player.history.find(entry => entry.time >= this.simNow - TIME_TRAVEL);
+    if (!then) return;
+    this.flash(player.x, player.y, player.color);
+    this.world.removeDrawnAfter(player.id, then.time);
+    this.trailCanvasDirty = true;
+    player.x = then.x;
+    player.y = then.y;
+    player.angle = then.angle;
+    player.gapRemaining = 0;
+    player.history = [];
+    // Someone may have crossed this spot in the meantime: time to get clear of it.
+    player.switchImmuneUntil = this.now + 600;
+    this.flash(player.x, player.y, player.color);
+  }
+
+  openPortals() {
+    const margin = 110;
+    const spot = () => ({ x: margin + Math.random() * (this.width - margin * 2), y: margin + Math.random() * (this.height - margin * 2) });
+    const room = gate => Math.min(...this.players.filter(p => p.alive).map(p => Math.hypot(p.x - gate.x, p.y - gate.y)));
+    let best = null;
+    for (let attempt = 0; attempt < 60; attempt++) {
+      const gates = [spot(), spot()];
+      const score = Math.min(Math.hypot(gates[0].x - gates[1].x, gates[0].y - gates[1].y) / 380, room(gates[0]) / 130, room(gates[1]) / 130);
+      if (!best || score > best.score) best = { gates, score };
+      if (score >= 1) break;
+    }
+    this.portals = { until: this.now + PORTAL_TIME, gates: best.gates };
+    // Old lines must not block the way in or out.
+    for (const gate of best.gates) this.world.removeNear(gate.x, gate.y, PORTAL_RADIUS + 12);
+    this.trailCanvasDirty = true;
+  }
+
+  // Where a head at (x, y) comes out, or null if it is not inside a portal.
+  portalExit(x, y, angle, at = this.now) {
+    if (!this.portals || at >= this.portals.until) return null;
+    const { gates } = this.portals;
+    for (let i = 0; i < 2; i++) {
+      if (Math.hypot(x - gates[i].x, y - gates[i].y) >= PORTAL_RADIUS) continue;
+      const out = gates[1 - i];
+      const step = PORTAL_RADIUS + 2;
+      return { x: out.x + Math.cos(angle) * step, y: out.y + Math.sin(angle) * step };
+    }
+    return null;
+  }
+
   updatePlayer(player, dt) {
     let left, right;
     if (player.bot) {
@@ -443,8 +503,19 @@ class Game {
     const distance = player.speed() * dt;
     const ox = player.x;
     const oy = player.y;
+    player.history.push({ time: this.simNow, x: ox, y: oy, angle: player.angle });
+    if (player.history[0].time < this.simNow - TIME_TRAVEL - 100) player.history.shift();
     let nx = ox + Math.cos(player.angle) * distance;
     let ny = oy + Math.sin(player.angle) * distance;
+
+    const exit = this.portalExit(nx, ny, player.angle);
+    if (exit) {
+      player.x = exit.x;
+      player.y = exit.y;
+      player.switchImmuneUntil = Math.max(player.switchImmuneUntil, this.now + 250); // others may just have left a line here
+      this.flash(exit.x, exit.y, player.color);
+      return;
+    }
 
     const wallPass = player.has('ghost') || player.has('wallpass') || this.now < this.wallPassUntil;
     let wrapped = false;
@@ -534,7 +605,7 @@ class Game {
     this.trailCtx.lineTo(bx, by);
     this.trailCtx.stroke();
     this.trailCtx.restore();
-    const segment = { owner: player.id, trailIdentity: player.trailIdentity ?? player.id, ax, ay, bx, by, radius, born: this.now, color: trailColor, naturalLen: Math.hypot(bx - ax, by - ay) };
+    const segment = { owner: player.id, trailIdentity: player.trailIdentity ?? player.id, ax, ay, bx, by, radius, born: this.now, drawn: this.simNow, color: trailColor, naturalLen: Math.hypot(bx - ax, by - ay) };
     // If this line is drawn inside the drawer's OWN active force field (which is
     // right around their head), exempt it from warping so the freshly drawn trail
     // doesn't get shoved sideways. The exemption is time-limited (~1s): after that
@@ -825,6 +896,50 @@ class Game {
     this.ui.showLobby();
   }
 
+  drawPortals(ctx) {
+    if (!this.portals || this.now >= this.portals.until) return;
+    const left = this.portals.until - this.now;
+    ctx.save();
+    // Blinks before it closes.
+    if (left < 2000) ctx.globalAlpha = .55 + .45 * Math.cos(left / 1000 * Math.PI * 4);
+    this.portals.gates.forEach((gate, i) => {
+      const color = i ? '#ff9a2e' : '#3db4ff';
+      const glow = ctx.createRadialGradient(gate.x, gate.y, 4, gate.x, gate.y, PORTAL_RADIUS);
+      glow.addColorStop(0, '#000');
+      glow.addColorStop(1, color + '99');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(gate.x, gate.y, PORTAL_RADIUS, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 4;
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      for (let arm = 0; arm < 3; arm++) {
+        const turn = this.now / 300 + arm * Math.PI * 2 / 3;
+        ctx.beginPath();
+        ctx.arc(gate.x, gate.y, PORTAL_RADIUS * .55, turn, turn + 1.3);
+        ctx.stroke();
+      }
+    });
+    ctx.restore();
+  }
+
+  drawEffects(ctx) {
+    ctx.save();
+    ctx.lineWidth = 4;
+    for (const effect of this.effects) {
+      const progress = (this.now - effect.at) / 600;
+      if (progress < 0 || progress >= 1) continue;
+      ctx.globalAlpha = 1 - progress;
+      ctx.strokeStyle = effect.color;
+      ctx.beginPath();
+      ctx.arc(effect.x, effect.y, 8 + progress * 40, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   render() {
     if (this.trailCanvasDirty) this.rebuildTrailCanvas();
     // Identity-transform section: clear + composite the pixel-perfect trail layer.
@@ -837,6 +952,7 @@ class Game {
     // transparent between curves), so trails always pass over them.
     this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     this.powerups.draw(this.ctx);
+    this.drawPortals(this.ctx);
 
     // Rebuild magnet-warped trail pixels from stored geometry before compositing.
     this.repaintWarpedRegions();
@@ -857,6 +973,8 @@ class Game {
     }
     this.ctx.strokeRect(inset, inset, this.width - this.ctx.lineWidth, this.height - this.ctx.lineWidth);
     this.ctx.restore();
+
+    this.drawEffects(this.ctx);
 
     for (const player of this.players) {
       if (!player.alive) continue;
