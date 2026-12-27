@@ -46,6 +46,12 @@
         <div class="section-head"><h2>PLAYERS</h2><button class="switch music-switch" role="switch" aria-label="Music"><span aria-hidden="true">♪</span><i></i><b></b></button></div>
         <div id="online-players"></div>
         <div id="host-options">
+          <div class="bot-row"><span>On this device</span>
+            <button id="locals-minus" class="step-button" aria-label="Fewer players on this device">&minus;</button>
+            <b id="local-count">1</b>
+            <button id="locals-plus" class="step-button" aria-label="More players on this device">+</button>
+          </div>
+          <div id="device-players"></div>
           <div class="bot-row"><span>Bots</span>
             <button id="bots-minus" class="step-button" aria-label="Fewer bots">&minus;</button>
             <b id="bot-count">0</b>
@@ -63,6 +69,7 @@
       <div class="lobby-panel">
         <div class="panel-top"><button id="close-local" class="back-button" aria-label="Back">&larr;</button><h2>PLAYERS</h2><button class="switch music-switch" role="switch" aria-label="Music"><span aria-hidden="true">♪</span><i></i><b></b></button></div>
         <div id="player-list"></div>
+        <button id="invite-online" class="secondary-button wide">LET OTHERS JOIN ONLINE</button>
         <div id="local-powerups"><div id="powerup-settings">
         <div class="section-head"><h2>GAME MODE</h2></div>
         <div id="mode-choice"><button data-mode="single">Everyone for themselves</button><button data-mode="teams">2 vs 2</button></div>

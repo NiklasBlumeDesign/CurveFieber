@@ -1,6 +1,7 @@
 import { Player } from './player.js';
 import { POWER_TYPES } from './powerups.js';
 import { assignTeams, TEAM_ERROR, TEAM_PLAYERS } from './teams.js';
+import { isTouchDevice } from './touch.js';
 import { songById } from './songs.js';
 import { TrailSender, TrailReceiver } from './trail-sync.js';
 
@@ -24,6 +25,9 @@ export class HostSession {
     this.game = game;
     this.transport = transport;
     this.me = me;
+    // Who plays on this device: { name, slot }, the slot in ui.players has the color and
+    // the keys. The first one is `me`.
+    this.locals = [{ name: me.name, slot: game.ui.players[0] }];
     this.guests = [];           // { cid, name, id, online, log, ... } in joining order
     this.bots = 0;
     this.trails = new TrailSender(game.world);
@@ -43,28 +47,43 @@ export class HostSession {
   }
 
   roster() {
-    return [{ cid: this.me.cid, name: this.me.name, online: true }, ...this.guests];
+    return [...this.locals.map(({ name, slot }, i) => ({ cid: i ? null : this.me.cid, name: cleanName(name), slot, online: true })), ...this.guests];
   }
 
   lobbyPlayers() {
     const humans = this.roster().slice(0, MAX_PLAYERS);
     this.bots = Math.max(0, Math.min(this.bots, MAX_PLAYERS - humans.length));
-    const players = humans.map((human, i) => ({ ...human, color: this.game.ui.players[i].color, kind: 'human' }));
+    // Those on this device keep their color, the others get what is left.
+    const free = this.game.ui.players.filter(slot => !this.locals.some(local => local.slot === slot));
+    const players = humans.map(human => ({ ...human, color: (human.slot || free.shift()).color, kind: 'human' }));
     // 2 vs 2 fills up with bots by itself.
     const { teams, pairing } = this.game.ui;
     const bots = teams ? Math.max(0, TEAM_PLAYERS - humans.length) : this.bots;
     for (let i = 0; i < bots; i++) {
-      const slot = this.game.ui.players[players.length];
+      const slot = free.shift();
       players.push({ cid: null, name: slot.name, color: slot.color, kind: 'bot', personality: slot.personality, online: true });
     }
     return teams ? assignTeams(players, pairing) : players;
+  }
+
+  // One player more or less on this device.
+  addLocal() {
+    const slot = this.game.ui.players.find(player => !this.locals.some(local => local.slot === player));
+    if (this.localsFull() || !slot) return;
+    this.locals.push({ name: slot.name, slot });
+  }
+
+  removeLocal() { if (this.locals.length > 1) this.locals.pop(); }
+
+  localsFull() {
+    return this.roster().length >= MAX_PLAYERS || (isTouchDevice() && this.locals.length >= this.game.touch.maxPlayers);
   }
 
   receive(id, data) {
     if (!data || typeof data.c !== 'string' || !data.c || data.c === this.me.cid) return;
     let guest = this.guests.find(g => g.cid === data.c);
     if (!guest) {
-      if (this.guests.length >= MAX_PLAYERS - 1) return;
+      if (this.roster().length >= MAX_PLAYERS) return;
       guest = { cid: data.c.slice(0, 16), log: [], lastInput: -1, offset: null, late: 30, ack: -1, ackAt: performance.now() };
       this.guests.push(guest);
     }
@@ -147,7 +166,8 @@ export class HostSession {
   start() {
     this.guests = this.guests.filter(guest => guest.online);
     const configs = this.lobbyPlayers().map(player => ({
-      ...player, enabled: true, left: 'ArrowLeft', right: 'ArrowRight', remote: player.kind === 'human' && player.cid !== this.me.cid
+      ...player, enabled: true, remote: player.kind === 'human' && !player.slot,
+      left: player.slot?.left, right: player.slot?.right, padIndex: player.slot?.padIndex
     }));
     if (this.game.ui.teams && configs.length !== TEAM_PLAYERS) return TEAM_ERROR;
     if (configs.length < 2) return 'You need a second player. Wait for a friend or add a bot.';
@@ -250,7 +270,7 @@ export class HostSession {
       }),
       no: tenths(performance.now()), // for comparing clocks
       so: game.music.song.id,
-      nx: game.ui.song.id, // plays in the match
+      nx: (lobby ? game.matchSong() : game.upcoming || game.music.song).id, // needed soon
       mu: this.songBegan === null ? null : Math.round(this.songBegan) // null: not yet
     };
     if (!lobby) this.addMatchState(message);
@@ -414,12 +434,16 @@ export class ClientSession {
 
   hearSong(data) {
     this.songBegan = data.mu === null ? null : number(data.mu);
-    this.game.music.choose(songById(data.so));
-    const song = songById(data.nx);
-    if (song === this.song) return;
-    this.song = song;
-    this.game.showSong(song);
-    if (this.game.ui.musicChoice !== 'off') this.game.music.download(song).catch(() => {}); // ready when it is needed
+    const song = songById(data.so);
+    if (song !== this.song) {
+      this.song = song;
+      this.game.music.choose(song);
+      this.game.showSong(song);
+    }
+    const next = songById(data.nx);
+    if (next === this.next) return;
+    this.next = next;
+    if (this.game.ui.musicChoice !== 'off') this.game.music.download(next).catch(() => {}); // ready when it is needed
   }
 
   // When the music began, on this phone's clock. The fastest messages are the ones

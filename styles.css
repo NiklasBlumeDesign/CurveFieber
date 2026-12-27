@@ -399,6 +399,10 @@ input { user-select: text; -webkit-user-select: text; }
 .room-hint:empty { display: none; }
 .online-row { display: flex; align-items: center; gap: 12px; min-height: 42px; border-bottom: 1px solid #333; }
 .online-note { margin-left: auto; color: #aaa; font-size: 14px; }
+.device-player { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.device-player input { flex: 1; min-width: 0; height: 38px; padding: 0 10px; border: 1px solid #555; border-radius: 4px; background: #111; color: #fff; font: 16px Arial, Helvetica, sans-serif; }
+.device-player .key-box { width: 72px; height: 38px; }
+.touch .device-player .key-box { display: none; }
 .bot-row { display: flex; align-items: center; gap: 12px; margin: 12px 0; }
 .bot-row span { margin-right: auto; }
 #bot-count { min-width: 18px; text-align: center; }

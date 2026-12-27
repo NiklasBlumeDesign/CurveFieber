@@ -1,6 +1,6 @@
 import { POWER_TYPES } from './powerups.js';
 import { SPECIAL_ROUNDS } from './special.js';
-import { SONGS, songById } from './songs.js';
+import { SONGS } from './songs.js';
 import { sidesOf, TEAM_PLAYERS, TEAMS } from './teams.js';
 
 export const ROSTER = [
@@ -52,11 +52,11 @@ export class UI {
     this.alwaysSpecial = false; // every round is a special one
     try { this.alwaysSpecial = localStorage.getItem('curve-fieber-always') === 'on'; } catch { /* private mode */ }
     this.soundEnabled = true;
+    this.song = null;        // the one for matches, or null: all in turn
     this.musicChoice = null; // 'on' or 'off' once someone chose
-    this.song = SONGS[0];
     try {
       this.musicChoice = localStorage.getItem('curve-fieber-music');
-      this.song = songById(localStorage.getItem('curve-fieber-song'));
+      this.song = SONGS.find(song => song.id === localStorage.getItem('curve-fieber-match-song')) || null;
     } catch { /* private mode */ }
     this.binding = null;
     this.screen = 'home';
@@ -104,15 +104,7 @@ export class UI {
           statsEl.hidden = true;
         }
       });
-      row.querySelectorAll('.key-box').forEach(button => {
-        button.addEventListener('click', () => {
-          this.cancelBinding();
-          this.binding = { player, side: button.dataset.side, button };
-          button.classList.add('binding');
-          button.textContent = 'PRESS';
-          this.startPadCapture();
-        });
-      });
+      this.wireKeys(row, player);
       playerList.appendChild(row);
     });
 
@@ -252,6 +244,45 @@ export class UI {
     });
   }
 
+  // A key box waits for a key or a controller button after a click.
+  wireKeys(row, player) {
+    row.querySelectorAll('.key-box').forEach(button => {
+      button.textContent = keyLabel(player[button.dataset.side]);
+      button.addEventListener('click', () => {
+        this.cancelBinding();
+        this.binding = { player, side: button.dataset.side, button };
+        button.classList.add('binding');
+        button.textContent = 'PRESS';
+        this.startPadCapture();
+      });
+    });
+  }
+
+  // The keys may have been changed in an online room.
+  showKeys() {
+    document.querySelectorAll('#player-list .player-row').forEach((row, i) => {
+      for (const button of row.querySelectorAll('.key-box')) button.textContent = keyLabel(this.players[i][button.dataset.side]);
+    });
+  }
+
+  // Name and keys of everyone who plays on the host's device in an online room.
+  showDevicePlayers(locals, onName) {
+    this.cancelBinding();
+    document.querySelector('#device-players').replaceChildren(...locals.map(local => {
+      const row = document.createElement('div');
+      row.className = 'device-player';
+      row.innerHTML = `<span class="color-dot"></span><input type="text" maxlength="12" autocomplete="off" spellcheck="false" aria-label="Name">
+        <button class="key-box" data-side="left" aria-label="Key for left"></button>
+        <button class="key-box" data-side="right" aria-label="Key for right"></button>`;
+      row.querySelector('.color-dot').style.background = local.slot.color;
+      const input = row.querySelector('input');
+      input.value = local.name;
+      input.addEventListener('input', () => { local.name = input.value; onName(); });
+      this.wireKeys(row, local.slot);
+      return row;
+    }));
+  }
+
   showMusic(on) {
     for (const button of document.querySelectorAll('#music-toggle, .music-switch')) this.showOption(button, on);
     for (const button of document.querySelectorAll('.music-switch')) button.setAttribute('aria-checked', on);
@@ -265,15 +296,15 @@ export class UI {
     list.classList.toggle('hidden', !open);
     button.setAttribute('aria-expanded', open);
     if (!open) return;
-    list.replaceChildren(...SONGS.map(song => {
+    list.replaceChildren(...[null, ...SONGS].map(song => {
       const row = document.createElement('button');
-      row.textContent = song.name;
+      row.textContent = song ? song.name : 'All in turn';
       row.classList.toggle('chosen', song === this.song);
       row.onclick = () => {
         this.toggleSongList(false);
         if (song === this.song) return;
         this.song = song;
-        try { localStorage.setItem('curve-fieber-song', song.id); } catch { /* private mode */ }
+        try { localStorage.setItem('curve-fieber-match-song', song ? song.id : 'all'); } catch { /* private mode */ }
         this.onSong?.();
       };
       return row;

@@ -33,7 +33,7 @@ export class Music {
     this.song = song;
     this.loading = null;
     this.buffer = null;
-    this.halt(.06);
+    this.halt(.15);
     if (this.wanted) this.play(true);
   }
 

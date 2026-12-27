@@ -3,7 +3,7 @@ import { CollisionWorld } from './collision.js';
 import { PowerUpSystem } from './powerups.js';
 import { AudioManager } from './audio.js';
 import { Music } from './music.js';
-import { LOBBY_SONG } from './songs.js';
+import { LOBBY_SONG, PLAYLIST, endOf } from './songs.js';
 import { UI } from './ui.js';
 import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
@@ -52,6 +52,7 @@ class Game {
     this.world = new CollisionWorld(24);
     this.audio = new AudioManager();
     this.music = new Music(this.audio, () => (this.net ? this.net.songStart() : this.songStart));
+    this.track = 0;           // which song of the playlist is next or playing
     this.songStart = null;    // when the music began, for play on one device
     this.bots = new BotBrain(this);
     this.powerups = new PowerUpSystem(this);
@@ -60,7 +61,7 @@ class Game {
     this.ui.onTeams = () => this.net && this.online.showRoster();
     this.ui.onMusic = () => this.updateMusic();
     this.ui.onSong = () => this.changeSong();
-    this.showSong(this.ui.song);
+    this.showSong();
     document.addEventListener('visibilitychange', () => this.updateMusic());
     this.keys = new Set();
     this.enabledPowerups = {};
@@ -168,25 +169,53 @@ class Game {
   }
 
   // Music plays in the lobby and during matches, unless someone turned it off on this
-  // phone. The lobby has its own song, matches have the chosen one.
+  // phone. The lobby has its own song. Matches have the chosen one, or all in turn.
   updateMusic() {
     const { screen } = this.ui;
     const on = this.ui.musicChoice !== 'off';
     this.ui.showMusic(on);
     const plays = screen !== 'home';
+    if (this.musicScreen === 'game-screen' && screen !== 'game-screen') this.track++; // the next match goes on with the next one
+    this.musicScreen = screen;
     if (!plays) {
       this.music.choose(LOBBY_SONG);
       this.songStart = null; // begins anew next time
     } else if (this.net?.isHost !== false) { // guests hear from the host what plays
-      this.playSong(screen === 'game-screen' ? this.ui.song : LOBBY_SONG);
+      this.playSong(screen === 'game-screen' ? this.matchSong() : LOBBY_SONG);
     }
     this.music.play(on && plays && !document.hidden);
-    if (on && plays && this.net?.isHost !== false) this.music.download(this.ui.song).catch(() => {}); // ready when the match starts
+    if (on && plays && this.net?.isHost !== false) this.music.download(this.matchSong()).catch(() => {}); // ready when the match starts
+    if (this.net?.isHost !== false) this.showSong();
+  }
+
+  matchSong(ahead = 0) { return this.ui.song || PLAYLIST[(this.track + ahead) % PLAYLIST.length]; }
+
+  // Goes on to the next song when one is over. The host does it for everyone.
+  followPlaylist() {
+    if (this.ui.song || this.musicScreen !== 'game-screen' || this.net?.isHost === false) return;
+    const startedAt = this.net ? this.net.songStart() : this.songStart;
+    if (startedAt === null) return;
+    const left = endOf(this.music.song) - (performance.now() - startedAt) / 1000;
+    this.upcoming = left < 25 ? this.matchSong(1) : null; // time to fetch it
+    if (this.upcoming && this.ui.musicChoice !== 'off') this.music.download(this.upcoming).catch(() => {});
+    if (left > 0) return;
+    this.track++;
+    this.upcoming = null;
+    this.updateMusic();
   }
 
   // The host chooses the song for everyone in the room.
   changeSong() {
-    this.showSong(this.ui.song);
+    // Back to all in turn: go on from the song that is playing.
+    const playing = this.music.song;
+    if (!this.ui.song && PLAYLIST.includes(playing)) {
+      this.track = PLAYLIST.indexOf(playing);
+      // It may have been round several times: what counts is where it is now.
+      const startedAt = this.net ? this.net.songStart() : this.songStart;
+      const rounds = Math.floor(((performance.now() - startedAt) / 1000 - playing.loopStart) / playing.length);
+      if (startedAt !== null && rounds > 0) this.setSongStart(startedAt + rounds * playing.length * 1000);
+    }
+    this.upcoming = null;
     this.updateMusic();
   }
 
@@ -210,7 +239,7 @@ class Game {
     }
   }
 
-  showSong(song) {
+  showSong(song = this.matchSong()) {
     const button = document.querySelector('#song-button');
     button.querySelector('b').textContent = song.name;
     button.disabled = this.net?.isHost === false;
@@ -455,6 +484,7 @@ class Game {
       }
     }
     this.net?.frame();
+    this.followPlaylist();
     this.special.frame();
     this.render();
     requestAnimationFrame(time => this.loop(time));

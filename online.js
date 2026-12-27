@@ -58,8 +58,10 @@ export class Online {
     $('#open-local').addEventListener('click', () => {
       $('#local-powerups').appendChild($('#powerup-settings'));
       game.ui.showTeams();
+      game.ui.showKeys();
       game.ui.show('lobby');
     });
+    $('#invite-online').addEventListener('click', () => this.invite());
     $('#close-local').addEventListener('click', () => game.ui.show('home'));
     $('#leave-room').addEventListener('click', () => this.leave());
     // Next to steering thumbs one stray tap must not end the match.
@@ -80,6 +82,8 @@ export class Online {
       const problem = game.net.start();
       if (problem) $('#room-hint').textContent = problem;
     });
+    $('#locals-minus').addEventListener('click', () => { game.net.removeLocal(); this.showDevice(); });
+    $('#locals-plus').addEventListener('click', () => { game.net.addLocal(); this.showDevice(); });
     $('#bots-minus').addEventListener('click', () => { game.net.bots--; this.showRoster(); });
     $('#bots-plus').addEventListener('click', () => { game.net.bots++; this.showRoster(); });
     $('#share-room').addEventListener('click', () => this.share());
@@ -88,6 +92,27 @@ export class Online {
   }
 
   create() { this.enter(true); }
+
+  // From the lobby for one screen: the same players, and others can join them online.
+  async invite() {
+    const chosen = this.game.ui.players.filter(player => player.enabled);
+    const locals = chosen.filter(player => player.kind === 'human').map((slot, i) => ({ name: (!i && $('#player-name').value) || slot.name, slot }));
+    if (isTouchDevice()) locals.splice(this.game.touch.maxPlayers);
+    const button = $('#invite-online');
+    await this.enter(true, null, button);
+    if (!this.game.net) {
+      this.game.ui.showLobbyError($('#online-error').textContent);
+      return;
+    }
+    if (locals.length) this.game.net.locals = locals;
+    this.game.net.bots = chosen.filter(player => player.kind === 'bot').length;
+    this.showDevice();
+  }
+
+  showDevice() {
+    this.game.ui.showDevicePlayers(this.game.net.locals, () => this.showRoster());
+    this.showRoster();
+  }
 
   join() {
     const code = $('#room-code').value;
@@ -100,12 +125,11 @@ export class Online {
 
   fail(text) { $('#online-error').textContent = text; }
 
-  async enter(host, code) {
+  async enter(host, code, button = host ? $('#create-room') : $('#join-room')) {
     if (this.busy) return;
     this.busy = true;
     this.game.audio.ensure(); // browsers only allow sound after a tap
     this.fail('');
-    const button = host ? $('#create-room') : $('#join-room');
     const label = button.textContent;
     button.textContent = 'CONNECTING…';
     const me = { cid: this.cid, name: cleanName($('#player-name').value) };
@@ -132,16 +156,15 @@ export class Online {
     $('#guest-wait').classList.toggle('hidden', host);
     $('#room-code-label').textContent = this.code;
     this.game.ui.show('online-lobby');
-    this.showRoster();
+    if (host) this.showDevice();
+    else this.showRoster();
     this.showInvite();
     this.keepAwake();
-    this.game.showSong(session.song || this.game.ui.song);
   }
 
   leave() {
     this.game.net?.close();
     this.game.net = null;
-    this.game.showSong(this.game.ui.song);
     this.game.mode = 'lobby';
     this.game.players = [];
     this.game.roundMessage.dataset.sub = '';
@@ -211,7 +234,7 @@ export class Online {
       const note = document.createElement('span');
       note.className = 'online-note';
       const team = player.team == null ? '' : `Team ${TEAMS[player.team].name}`;
-      const role = player.kind === 'bot' ? 'Bot' : player.cid === this.cid ? (i ? 'You' : 'You, host') : i ? '' : 'Host';
+      const role = player.kind === 'bot' ? 'Bot' : player.slot ? (i ? 'On this device' : 'You, host') : player.cid === this.cid ? 'You' : i ? '' : 'Host';
       note.textContent = [role, team].filter(Boolean).join(' · ');
       const ping = document.createElement('span');
       setPing(ping, player.kind === 'bot' ? 0 : player.ping);
@@ -221,11 +244,19 @@ export class Online {
     if (this.host) {
       const { teams } = this.game.ui; // 2 vs 2 sets the number of bots by itself
       $('#bot-count').textContent = players.filter(player => player.kind === 'bot').length;
+      $('#local-count').textContent = session.locals.length;
+      $('#locals-minus').disabled = session.locals.length === 1;
+      $('#locals-plus').disabled = session.localsFull();
+      const alone = session.locals.length === 1 && isTouchDevice();
+      $('#device-players').classList.toggle('hidden', alone);
       $('#bots-minus').disabled = teams || session.bots === 0;
       $('#bots-plus').disabled = teams || players.length >= MAX_PLAYERS;
       this.game.ui.showTeams();
       $('#start-online').disabled = players.length < 2;
       if (this.game.mode === 'lobby') session.publish();
+    } else {
+      const full = players.length && !players.some(player => player.cid === this.cid) && players.filter(player => player.kind === 'human').length >= MAX_PLAYERS;
+      $('#guest-wait').textContent = full ? 'This room is full.' : 'Waiting for the host to start.';
     }
   }
 

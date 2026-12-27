@@ -22,10 +22,10 @@ export const SONGS = [
   },
   {
     id: 'afternoon-gambit', name: 'Afternoon Gambit', file: './afternoon-gambit.mp3',
-    loopStart: 76.10728, length: 240 * 60 / 165, // 60 bars at 165 beats per minute
-    volume: .081,
-    markAt: 3.75,
-    mark: 'gICAf39+fn5+fX5+fn9/gICCgoKCgoKCg4OEhISEhISDg4ODgoGAgH9+fX19fX5+f3+AgIGBgYKCgoGBgoKDgoKCgYGAgICAf359fXx9fX19fn1+fn5+f39/gIGBgYGBgYGBgYKBgYGBgYCAgIB/f3+AgIB/f4CAgICBgYGBgYKCgoKBgYKCgYGCgYGAgH9/f35+fn5+fn5+fn9/gICAgICBgYKCgoKCgoKCgoKCgYGAgH9/f359fX5+f39/f4CAgICAgIGBgoKCgoOCgoKCgoGBgYCAgIB/gH9/f35+fn19fX19fn5/f39/gICAgIGBgYGBgYGBgYGAgH9/fn5+fn5+fn59fX1+fn5/f4CAgYGCg4ODg4ODg4OCgoGBgYCAgIB/f39/f39/f39/gICAgYGBgYKCgoKCgoOCgoKCgYGBgIB/f39+fn5+fX19fX19fX19fX1+fn9/gIGBgYGBgoKCgoKCgoKBgYGAgH9/f35+f35+fn9/gICBgoKCg4OEhISEhISEg4ODgoGBgYCAf39+fn5+fn5+fn5+f39/f39/gICAgYGBgYGBgICAf39/f35+fX18fHt7e3t7fHx8fX1+fn9/gICBgYGCgoODg4ODg4ODg4KCgoGBgICAgYGBgYCBgH9/fn9/gIGCg4OEg4SEhIODgoKCgYGBgIB/f35+fn59fX5+fX1+f4CAgIKBgYKAgYCAf4B/f3+Af35+fXeDgXmJgn+WjXRPkmyWRnikh6XQwKuMakJCORNSPH6h9P/Zz7ShP0FRUCEnJEu4ete+j+54n8aNhFMiaml7e1xqumWUdYi+e6lfn5V0im6lZk5qSJSEiGmQY2aNf5mhrJGEhJWmsY9pPlNlgIF1bXOEc3aaWXqOaI+dxaydg211XEZLYnx4d6GWtrV/dXdzd4CNgZN9h3JlgVJZZHuEf4qkpYqCg3aHkKOBiXR3eHZ3bG9bgo+NopeZkI+Vf41odGVddG10d5KIg3V3i5qblJGjkJB8b2d3Y2NmcIWNjI+DiX5/kIeTgYF/fX90e29rdmp7fYqQhHt+i4+MioJ+fYaAgXVwcG13eXd5g4mEjIiRlJCJeHh8dnJuenp4d4eEg4SJjY2Lh42HgYJ9d3J0cm1wcXl/iZOPjYyKh4GEhIGBg4B+f3+Cdnp5gHp6fHqAiIyLj4+GgHl4hHtxcndzeoCDgIeMi4aEiIh+ent2d3d0dnJ9gIOEg4iCg4KDgoeCgn16fnd3eXt+gIODhYSHhYSBiISEg4SBgHt6dnZ5f4B/goWFhYeGioKGhoOFgIOBfH94e3p+fn+BhYeHhoCBf317ent6fX18gQ=='
+    loopStart: .3, length: 176.1, // the whole song, with its own ending
+    volume: 0.09,
+    markAt: 4,
+    mark: 'gIB/fn18fHx7e3t8fHx8fHx8fH18fX5+f4CAgYCBgIGBgYKCgoKCgYGAgIB/f35+f35+fn9/f4CAgoKCgoKCgoODhISEhISDg4ODg4KBgIB/fn59fX1+f3+AgICBgYGCgoKBgYKCgoKCgoGAgICAf39+fX18fX19fn59fn5+fn5+f4CAgYGBgIGAgYGBgYGBgYGAgICAgH9/f4CAf4CAgICAgYGBgYGCgoKCgYGCgoGBgoGBgIB/f35+fn5+fn5+fn5/f4CAgICAgYGCgoKCgoKCgoKCgoGAgIB/f35+fX5+fn9/f3+AgICAgIGBgYKCgoKCgoKCgoKBgYGAgICAgIB/f35+fn59fX19fX5+f39/f4CAgICBgYGBgYGBgYGBgIB/f35+fn5+fn5+fX19fn5+f3+AgIGBgoODg4ODg4KCgoKBgYCAgIB/f39/f39/f39/f4CAgIGBgYGCgoKDgoKCgoKCgYGBgYCAf39/fn5+fn19fX19fX19fX19fn5/f4CAgYGBgYGCgoKCgoKBgYGBgIB/f39+fn9/f35/f4CAgYKCgoODhISEhISEhIODg4KBgYGAgH9/fn5+fn5+fn5+fn9/f39/f4CAgIGBgYGBgYCAgH9/f39+fn19fHx8fHx7fHx8fX19fn5/f4CAgYGBgoKCgoODg4OCgoOCgoGBgICAgIGBgYGAgYB/f35/f4CBgoODg4OEg4SDg4KCgoGBgYCAf39+fn5+fX1+fn19fn+AgICCgYGCgIGAf4GAf39/gH5+gHx5g4J6jH9/mIl4SZNqmEZ5mImmwbmsjWxGTj4ZSk2PmfH/08esmTlLUlcSNytKuXfbuaDng5e8gIdRH2dpcINaa7troIKOv3yoZZuHeH9sm2NSa0ade5RgkmlwjHuSpqiVfIiSpa6Nbj1cXIR+dW98gnNxlFmAimyNo7yxnoZueFZJTGB8fXeanLezf3J6c3l/iYSLgohwaX1cWmF5hn2PoKSKhn50iYqgfoV9fnl4eW5wXH+JjZ2Ym5KOl3+LZ3FlY3ZueXaPiYN1dYyZmpOToZOOfW1oeGRlZnKFjIqOg4l+f46Ik4GEgX2AdHhvanZqe36JjYV9gI2Mj4mCfnyFfn51cHFtdnt3eYWIhoqHkpORh3l4fHdybnp6d3eGhoSDiIyMi4aMh3+DfXh0dnNvcnJ6f4eSjYuLh4WAhIOCgoOCf4B/g3Z6eIB6e316gYeLiY+OhYB5eYN8c3N4dHt/hICHiomFhIeIf3t7eHd4dXZyfX+DhISHgoSDg4KHgoJ9e314d3l6foCCg4aDiIWFgomEhIODgYB7enZ2eYB/fw=='
   },
   {
     id: 'deep-house', name: 'Deep House', file: './deep-house.mp3',
@@ -72,5 +72,11 @@ export const SONGS = [
 ];
 
 export const LOBBY_SONG = SONGS[0];
+
+// These play one after the other in matches, unless one song was chosen.
+export const PLAYLIST = SONGS.filter(song => song !== LOBBY_SONG);
+
+// Seconds from the beginning of a song to where it starts over.
+export const endOf = song => song.loopStart + song.length;
 
 export const songById = id => SONGS.find(song => song.id === id) || SONGS[0];
