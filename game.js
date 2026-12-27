@@ -2,9 +2,11 @@ import { Player } from './player.js';
 import { CollisionWorld } from './collision.js';
 import { PowerUpSystem } from './powerups.js';
 import { AudioManager } from './audio.js';
+import { Music } from './music.js';
 import { UI } from './ui.js';
 import { BotBrain } from './bot.js';
 import { TouchControls, isTouchDevice } from './touch.js';
+import { ClientSession } from './session.js';
 import { Online } from './online.js';
 
 const TIME_TRAVEL = 2000;     // ms
@@ -41,9 +43,12 @@ class Game {
     this.wallInner = this.border + 3;
     this.world = new CollisionWorld(24);
     this.audio = new AudioManager();
+    this.music = new Music(this.audio);
     this.bots = new BotBrain(this);
     this.powerups = new PowerUpSystem(this);
     this.ui = new UI((configs, enabled) => this.startMatch(configs, enabled));
+    this.ui.onMusic = () => this.updateMusic();
+    document.addEventListener('visibilitychange', () => this.updateMusic());
     this.keys = new Set();
     this.enabledPowerups = {};
     this.players = [];
@@ -121,6 +126,15 @@ class Game {
   }
 
   // Counts every sound so online guests can hear them too.
+  // Music plays during matches. Guests start without it: several phones in one room
+  // would play it out of step.
+  updateMusic() {
+    const guest = this.net instanceof ClientSession;
+    const on = this.ui.musicChoice ? this.ui.musicChoice === 'on' : !guest;
+    this.ui.showOption(document.querySelector('#music-toggle'), on);
+    this.music.play(on && this.ui.screen === 'game-screen' && !document.hidden);
+  }
+
   sfx(name) {
     this.sfxCount[name]++;
     if (this.ui.soundEnabled) this.audio[name]();

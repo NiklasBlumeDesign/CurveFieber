@@ -247,6 +247,8 @@ body {
   text-align: left;
   cursor: pointer;
 }
+.game-option span::after { content: ":"; }
+.touch .game-option span::after { content: none; }
 .game-option b { color: #66aaff; margin-left: 8px; text-transform: lowercase; }
 .continue-hint {
   margin-top: 40px;
@@ -388,16 +390,18 @@ input { user-select: text; -webkit-user-select: text; }
 
 .touch #scoreboard { z-index: 2; padding: 6px 10px; background: transparent; pointer-events: none; }
 .touch #scoreboard button { pointer-events: auto; }
-.touch .goal-label, .touch .point-difference, .touch #music-toggle, .touch .continue-hint { display: none !important; }
+.touch .goal-label, .touch .point-difference, .touch .game-option b, .touch .continue-hint { display: none !important; }
 
 .touch #continue-hint.hidden { display: none !important; }
 .touch .goal-score { min-width: 0; margin: 0; font-size: 22px; line-height: 1; }
 .touch .goal-score::before { content: "Goal "; font-size: 14px; }
 .touch #score-list { margin: 0; }
 .touch .score-row { height: 20px; font-size: 14px; }
-.touch .game-options { display: flex; gap: 0; margin: 0; }
-.touch .game-option { min-height: 44px; padding: 0 8px; font: 700 14px Arial, Helvetica, sans-serif; }
-.touch .game-option b { margin-left: 2px; }
+.touch .game-options { display: grid; grid-template-columns: auto auto; justify-content: start; gap: 0; margin: 0; }
+.touch #exit-match { grid-area: 1 / 2 / 3 / 3; }
+.touch .game-option { min-height: 34px; padding: 0 8px; font: 700 14px Arial, Helvetica, sans-serif; }
+.touch .game-option span { color: #66aaff; }
+.touch .game-option.off span { color: #777; text-decoration: line-through; }
 
 @media (orientation: portrait) {
   .touch #game-screen {

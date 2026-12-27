@@ -13,7 +13,7 @@ const HOST_GRACE = 20000; // time a host has to return, for example after a scre
 const LETTERS = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json'
+  '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.mp3': 'audio/mpeg'
 };
 const FOLDERS = new Set(['textures', 'icons', 'vendor']);
 
@@ -39,7 +39,7 @@ const server = http.createServer((request, response) => {
   if (!type || !allowed || name === 'server.js' || /\\|\.\./.test(name)) return fail(404);
   fs.readFile(path.join(__dirname, ...parts), (error, data) => {
     if (error) return fail(404);
-    response.writeHead(200, { 'Content-Type': type, 'Cache-Control': 'no-cache' });
+    response.writeHead(200, { 'Content-Type': type, 'Cache-Control': type === 'audio/mpeg' ? 'max-age=86400' : 'no-cache' });
     response.end(data);
   });
 });

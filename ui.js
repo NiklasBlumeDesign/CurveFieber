@@ -42,7 +42,8 @@ export class UI {
     }));
     this.enabledPowerups = Object.fromEntries(POWER_TYPES.map(type => [type.id, true]));
     this.soundEnabled = true;
-    this.musicEnabled = false;
+    this.musicChoice = null; // on or off once someone chose, otherwise the game decides
+    try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
     this.binding = null;
     this.screen = 'home';
     this.capturedPadIndex = null; // pad whose last press was consumed as a key binding
@@ -135,13 +136,19 @@ export class UI {
     document.querySelector('#play-button').onclick = () => this.onPlay(this.players, this.enabledPowerups);
 
     document.querySelector('#music-toggle').onclick = event => {
-      this.musicEnabled = !this.musicEnabled;
-      event.currentTarget.querySelector('b').textContent = this.musicEnabled ? 'on' : 'off';
+      this.musicChoice = event.currentTarget.classList.contains('off') ? 'on' : 'off';
+      try { localStorage.setItem('curve-fieber-music', this.musicChoice); } catch { /* private mode */ }
+      this.onMusic?.();
     };
     document.querySelector('#sound-toggle').onclick = event => {
       this.soundEnabled = !this.soundEnabled;
-      event.currentTarget.querySelector('b').textContent = this.soundEnabled ? 'on' : 'off';
+      this.showOption(event.currentTarget, this.soundEnabled);
     };
+  }
+
+  showOption(button, on) {
+    button.querySelector('b').textContent = on ? 'on' : 'off';
+    button.classList.toggle('off', !on);
   }
 
   cancelBinding() {
@@ -217,6 +224,7 @@ export class UI {
       document.querySelector(`#${id}`).classList.toggle('hidden', id !== screen);
     }
     this.showLobbyError('');
+    this.onMusic?.();
   }
   showGame() { this.show('game-screen'); }
   showLobby() { this.show('lobby'); }
