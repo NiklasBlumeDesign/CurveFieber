@@ -24,6 +24,7 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `teams.js` | 2 vs 2 |
 | `special.js` | special rounds, such as the earthquake; new ones are added here |
 | `blackhole.js` | the black hole power-up |
+| `glow.js` | the glow around magnetic lines |
 | `bot.js` | route planning of the bots |
 | `touch.js` | on-screen steering |
 | `online.js` | home screen and room lobby |
