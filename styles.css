@@ -82,6 +82,8 @@ body {
   padding: 1px 0;
   cursor: help;
 }
+/* Human rows keep the column so all rows stay aligned. */
+.bot-stats[hidden] { visibility: hidden; }
 .tr-bar {
   display: flex;
   flex-direction: column;
@@ -147,6 +149,12 @@ body {
   font-size: 24px;
   font-weight: 900;
   letter-spacing: 3px;
+}
+/* PLAY stays reachable without scrolling through the power-up list. */
+#play-button {
+  position: sticky;
+  bottom: 0;
+  box-shadow: 0 0 0 8px #202020, 0 22px 0 8px #202020;
 }
 
 #game-screen {

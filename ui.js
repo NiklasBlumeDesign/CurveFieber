@@ -44,6 +44,7 @@ export class UI {
     this.soundEnabled = true;
     this.musicEnabled = false;
     this.binding = null;
+    this.capturedPadIndex = null; // pad whose last press was consumed as a key binding
     this.buildLobby();
   }
 
@@ -196,7 +197,9 @@ export class UI {
           }
           
           binding.button.textContent = label;
-          binding.player[binding.side] = detected.startsWith('GAMEPAD_') ? detected : 'STICK'; // Store gamepad code for later resolution during match setup
+          binding.player[binding.side] = detected.startsWith('GAMEPAD_') ? detected : 'STICK';
+          binding.player.padIndex = pad.index; // remember which controller was pressed
+          this.capturedPadIndex = pad.index;
           
           this.cancelBinding(); // Clean up and allow next bind
           break; // Stop scanning after first valid input found in this tick

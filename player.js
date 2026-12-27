@@ -4,6 +4,8 @@ export class Player {
     this.name = config.name;
     this.color = config.color;
     this.keys = { left: config.left, right: config.right };
+    this.boundPadIndex = config.padIndex ?? null; // pad used for a lobby controller binding
+    this.padIndex = null; // pad currently assigned by the game
     this.kind = config.kind;
     this.bot = config.kind === 'bot';
     // Bot character traits, each 0..1: low aggression avoids others / high cuts
