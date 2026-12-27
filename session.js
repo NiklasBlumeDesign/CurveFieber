@@ -227,7 +227,8 @@ export class HostSession {
     const over = game.mode === 'roundover-message' || game.mode === 'matchover';
     const sub = over ? (game.mode === 'matchover' ? 'Tap for a new match' : 'Tap for next round') : '';
     if (game.roundMessage.dataset.sub !== sub) game.roundMessage.dataset.sub = sub;
-    const now = performance.now(); // not the game's clock, which can run faster
+    if (game.paused) for (const guest of this.guests) if (guest.offset !== null) this.guestTime(guest);
+    const now = performance.now(); // not the game's clock, which can run faster or stand still
     if (now - this.lastPublish >= 32) {
       this.lastPublish = now;
       this.publish();
@@ -273,10 +274,11 @@ export class HostSession {
       this.log.push({ seq: this.nextSeq++, text });
       size += text.length;
     }
-    const running = game.mode === 'playing' && game.now >= game.startAt && game.now >= game.switchPauseUntil;
+    const running = game.mode === 'playing' && !game.paused && game.now >= game.startAt && game.now >= game.switchPauseUntil;
     const text = game.roundMessage.textContent;
     Object.assign(message, {
       go: running ? 1 : 0,
+      pa: game.paused ? 1 : 0,
       h: Math.round(game.simNow - game.skew), // the moment this describes
       ff: Math.round(game.forward * 10) / 10,
       ps: game.players.map(p => this.playerState(p)),
@@ -366,6 +368,7 @@ export class ClientSession {
     if (data.m !== 'play') {
       if (this.game.mode === 'client') {
         this.game.mode = 'lobby';
+        this.game.paused = false;
         this.game.ui.show('online-lobby');
       }
       this.state = null;
@@ -383,7 +386,13 @@ export class ClientSession {
     if (this.hostOffset === null || offset < this.hostOffset || offset > this.hostOffset + 1000) this.hostOffset = offset;
     else this.hostOffset += (offset - this.hostOffset) * .01;
     this.stateAt = data.h + this.hostOffset;
-    this.applyExtras(data);
+    // During a pause everything on this screen stands still as well.
+    const pausedBefore = this.game.paused;
+    if (!(data.pa && pausedBefore)) {
+      this.game.now = performance.now();
+      this.applyExtras(data);
+    }
+    this.game.paused = !!data.pa;
   }
 
   measurePing(data) {
@@ -578,7 +587,7 @@ export class ClientSession {
     this.shown = { state: this.state, at: this.stateAt };
     game.wallPassUntil = this.state.wp ? game.now + 1000 : 0;
     this.showMessage();
-    if (game.holes.pullPieces(this.trails.pieces.values(), now)) game.trailCanvasDirty = true;
+    if (!game.paused && game.holes.pullPieces(this.trails.pieces.values(), now)) game.trailCanvasDirty = true;
     else if (this.repaint && now - (this.lastRepaint || 0) > 60) game.trailCanvasDirty = true;
   }
 

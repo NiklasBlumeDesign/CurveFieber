@@ -65,7 +65,8 @@ class Game {
     this.enabledPowerups = {};
     this.players = [];
     this.now = performance.now(); // the game's clock
-    this.skew = 0;            // how far fast-forwarding has put it ahead of real time
+    this.skew = 0;            // how far fast-forwarding has put it ahead of real time, and pauses behind
+    this.paused = false;
     this.forward = 1;         // how much faster than usual the round runs
     this.lastTime = this.now;
     this.accumulator = 0;
@@ -97,7 +98,9 @@ class Game {
       }
       if (event.code === 'Space') {
         event.preventDefault();
-        this.advance();
+        if (event.repeat) return;
+        if (this.canPause()) this.togglePause();
+        else this.advance();
       }
       if (event.code === 'Escape' && this.mode !== 'lobby') this.leaveMatch();
     });
@@ -122,6 +125,27 @@ class Game {
     } else if (this.mode === 'roundover' || this.mode === 'matchover') {
       this.nextRound();
     }
+  }
+
+  // Space pauses a running round, unless someone here steers with it. Online only the
+  // host can do that, for everyone.
+  canPause() {
+    return this.mode === 'playing' && this.now >= this.startAt &&
+      !this.players.some(p => !p.bot && !p.remote && (p.keys.left === 'Space' || p.keys.right === 'Space'));
+  }
+
+  togglePause() {
+    this.paused = !this.paused;
+    const el = this.roundMessage;
+    if (this.paused) {
+      this.messageBefore = [el.textContent, el.style.color];
+      el.textContent = 'PAUSED';
+      el.style.color = '#fff';
+      el.style.textShadow = '2px 2px 3px #000';
+    } else {
+      [el.textContent, el.style.color] = this.messageBefore;
+    }
+    document.querySelector('#continue-hint').classList.toggle('hidden', !this.paused);
   }
 
   // Start freeze is over: unfreeze play without touching trails again.
@@ -384,16 +408,23 @@ class Game {
   }
 
   loop(timestamp) {
-    let elapsed = Math.min(50, timestamp - this.lastTime);
+    const passed = timestamp - this.lastTime;
+    let elapsed = Math.min(50, passed);
     this.lastTime = timestamp;
     this.frameTime += (elapsed - this.frameTime) * .1;
-    if (this.mode !== 'client') {
+    if (this.mode === 'client') {
+      if (!this.paused) this.now = timestamp;
+    } else if (this.paused && this.mode === 'playing') {
+      this.skew -= passed; // the game's clock stands still
+      elapsed = 0;
+    } else {
+      this.paused = false;
       this.forward += (this.forwardGoal() - this.forward) * Math.min(1, elapsed / 250);
       if (this.forward < 1.02) this.forward = 1;
       this.skew += elapsed * (this.forward - 1);
       elapsed *= this.forward;
     }
-    this.now = timestamp + this.skew;
+    if (this.mode !== 'client') this.now = timestamp + this.skew;
     this.touch.tick();
     this.pollPadMenu(); // A/Start = Space-like continue, B = Escape (works between rounds too)
     if (this.mode === 'playing') {
@@ -1043,7 +1074,9 @@ class Game {
         if (a || b) continue;
         this.ui.capturedPadIndex = null;
       }
-      if (a && !prev.a) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
+      // During a round only Start counts, as it pauses: A is pressed by accident too easily.
+      const running = this.mode === 'playing' && this.now >= this.startAt;
+      if (a && !prev.a && (!running || btnDown(pad, 9))) window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space' }));
       if (b && !prev.b && this.mode !== 'lobby') window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Escape' }));
     }
   }
