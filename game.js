@@ -39,6 +39,7 @@ class Game {
     this.trailCanvas.width = this.pixelWidth;
     this.trailCanvas.height = this.pixelHeight;
     this.trailCanvasDirty = true;
+    this.redrawTrails = false; // all lines have moved
     this.undrawn = [];        // new pieces of trail, painted together once per frame
     this.trailCtx = this.trailCanvas.getContext('2d');
     this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
@@ -885,6 +886,10 @@ class Game {
   // so that the picture always is what the curves really collide with. Rectangles on
   // whole pixels leave no traces at their edges, unlike erasing with round shapes.
   repaintChangedRegions() {
+    if (this.redrawTrails) {
+      this.redrawAllTrails();
+      return;
+    }
     if (this.undrawn.length) this.strokeSegments(this.undrawn.filter(segment => !segment.erased));
     this.undrawn = [];
     const disks = this.world.pendingRepaints;
@@ -918,6 +923,40 @@ class Game {
       ctx.setTransform(scale, 0, 0, scale, 0, 0);
       this.strokeSegments(segments);
       ctx.restore();
+    }
+  }
+
+  // While a black hole moves all lines, they are painted anew many times a second. So it
+  // joins the short segments to longer strokes, which is much less work.
+  redrawAllTrails() {
+    this.redrawTrails = false;
+    this.undrawn = [];
+    this.world.pendingRepaints = [];
+    const ctx = this.trailCtx;
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, this.pixelWidth, this.pixelHeight);
+    ctx.restore();
+    const strokes = new Map();
+    for (const segment of this.world.segments) {
+      const key = `${segment.color}/${segment.radius}`;
+      let stroke = strokes.get(key);
+      if (!stroke) strokes.set(key, stroke = { segment, path: new Path2D(), x: NaN, y: NaN, sx: 0, sy: 0 });
+      const { path } = stroke;
+      if (!(Math.abs(stroke.x - segment.ax) < 1 && Math.abs(stroke.y - segment.ay) < 1)) {
+        if (stroke.x !== stroke.sx || stroke.y !== stroke.sy) path.lineTo(stroke.x, stroke.y); // what was left out
+        path.moveTo(stroke.sx = segment.ax, stroke.sy = segment.ay);
+      }
+      stroke.x = segment.bx;
+      stroke.y = segment.by;
+      if (Math.abs(stroke.x - stroke.sx) + Math.abs(stroke.y - stroke.sy) > 5) path.lineTo(stroke.sx = stroke.x, stroke.sy = stroke.y);
+    }
+    ctx.lineCap = ctx.lineJoin = 'round';
+    for (const { segment, path, x, y, sx, sy } of strokes.values()) {
+      if (x !== sx || y !== sy) path.lineTo(x, y);
+      ctx.strokeStyle = segment.color;
+      ctx.lineWidth = segment.radius * 2;
+      ctx.stroke(path);
     }
   }
 

@@ -1,8 +1,13 @@
+// How firmly a black hole grips a piece of line, by its age in ms.
+const FRESH = 150;
+export const gripAt = age => Math.max(0, Math.min(1, (age - FRESH) / 700));
+
 export class CollisionWorld {
   constructor(cellSize = 24, immuneMs = 900) {
     this.cellSize = cellSize;
     this.immuneMs = immuneMs;
     this.grid = new Map();
+    this.segments = new Set(); // all of them, in the order in which they were drawn
     // Active magnet force fields: [{x, y, R, maxPush}]. While any field is armed,
     // bakeMagnetWarps() permanently displaces nearby segments out of the field.
     // The displacement mutates stored geometry (and re-indexes buckets), so pushed
@@ -114,6 +119,7 @@ export class CollisionWorld {
   // in warp stress (≈ +1 segment per overlong hit) and can never explode.
   splitOverlongSegment(s) {
     this.changed = true;
+    this.segments.delete(s);
     for (const key of s._cells || []) {
       const bucket = this.grid.get(key);
       if (!bucket) continue;
@@ -139,7 +145,7 @@ export class CollisionWorld {
   // Re-index a segment: drop it from the buckets recorded in its _cells membership
   // list, then re-add at its CURRENT coordinates. Called after endpoints are
   // mutated so bucket lookups always match stored (permanently warped) positions.
-  rebucketSegment(segment) {
+  rebucketSegment(segment, later = false) {
     this.changed = true;
     for (const key of segment._cells || []) {
       const bucket = this.grid.get(key);
@@ -152,13 +158,14 @@ export class CollisionWorld {
     }
     segment._cells = [];
     this.addSegment(segment, segment.owner);
-    this.touch(segment);
+    if (this.onChange) this.onChange(segment, null, later);
   }
 
   clear() {
     this.pendingRepaints = [];
     this.changed = true;
     this.grid.clear();
+    this.segments.clear();
   }
 
   // Numbers are much faster to look up than text. Force fields can push lines a
@@ -183,6 +190,7 @@ export class CollisionWorld {
     const r0 = Math.floor(minY / this.cellSize);
     const r1 = Math.floor(maxY / this.cellSize);
     if (!segment._cells) segment._cells = [];
+    this.segments.add(segment);
     this.added.push(segment);
     if (this.added.length > 5000) { // nobody is looking
       this.added = [];
@@ -199,36 +207,41 @@ export class CollisionWorld {
     }
   }
 
-  // A black hole: moves everything within `reach` of (x, y) towards it, by `step` px at
-  // the edge of its middle and less further out. Fresh line follows only gradually, so
-  // that it stays connected to its head.
-  pullIn(x, y, core, reach, step, now) {
-    const moved = (px, py, grip) => {
-      const dx = x - px;
-      const dy = y - py;
-      const distance = Math.sqrt(dx * dx + dy * dy);
-      if (distance >= reach || distance < 1) return [px, py];
-      const near = Math.min(1, (reach - distance) / (reach - core));
-      const share = Math.min(1, step * grip * near * Math.sqrt(near) / distance);
-      return [px + dx * share, py + dy * share];
-    };
-    const cell = value => Math.floor(value / this.cellSize);
-    for (const s of this.segmentsWithin(x, y, reach)) {
-      const grip = Math.max(0, Math.min(1, (now - s.drawn - 150) / 700));
-      if (!grip) continue;
-      const [ax, ay] = moved(s.ax, s.ay, grip);
-      const [bx, by] = moved(s.bx, s.by, grip);
-      const stays = cell(ax) === cell(s.ax) && cell(ay) === cell(s.ay) && cell(bx) === cell(s.bx) && cell(by) === cell(s.by);
+  // A black hole draws all lines towards (x, y). `pull` tells how far a point moves, by
+  // its distance. Fresh line follows only gradually, so that it stays connected to its
+  // head. Online, guests move far lines by themselves and only need to hear about them
+  // now and then; those within `near` change too quickly for that.
+  pullIn(x, y, near, pull, now) {
+    const step = 1000 / 120; // a segment begins where the one before it ended
+    const size = this.cellSize;
+    const overlong = [];
+    for (const s of this.segments) {
+      const age = now - s.drawn;
+      if (age < FRESH) continue;
+      let dx = x - s.ax;
+      let dy = y - s.ay;
+      let distance = Math.sqrt(dx * dx + dy * dy);
+      let share = distance > 1 ? Math.min(1, pull(distance) * gripAt(age + step) / distance) : 0;
+      const ax = s.ax + dx * share;
+      const ay = s.ay + dy * share;
+      dx = x - s.bx;
+      dy = y - s.by;
+      distance = Math.sqrt(dx * dx + dy * dy);
+      share = distance > 1 ? Math.min(1, pull(distance) * gripAt(age) / distance) : 0;
+      const bx = s.bx + dx * share;
+      const by = s.by + dy * share;
+      const stays = Math.floor(ax / size) === Math.floor(s.ax / size) && Math.floor(ay / size) === Math.floor(s.ay / size) &&
+        Math.floor(bx / size) === Math.floor(s.bx / size) && Math.floor(by / size) === Math.floor(s.by / size);
       s.ax = ax;
       s.ay = ay;
       s.bx = bx;
       s.by = by;
-      if (stays) this.touch(s);
-      else this.rebucketSegment(s);
-      if (Math.hypot(bx - ax, by - ay) > Math.max(8, s.naturalLen * 10)) this.splitOverlongSegment(s);
+      if (!stays) this.rebucketSegment(s, distance > near);
+      else if (this.onChange) this.onChange(s, null, distance > near);
+      if (distance < near && Math.hypot(bx - ax, by - ay) > Math.max(8, s.naturalLen * 10)) overlong.push(s);
     }
+    for (const s of overlong) this.splitOverlongSegment(s);
     this.changed = true;
-    this.pendingRepaints.push({ x, y, R: reach + 12 });
   }
 
   // Eraser power-up: delete every segment whose line passes within `radius` of
@@ -252,7 +265,10 @@ export class CollisionWorld {
         }
       }
     }
-    for (const segment of touched) this.touch(segment);
+    for (const segment of touched) {
+      this.segments.delete(segment);
+      this.touch(segment);
+    }
     if (touched.size) {
       this.changed = true;
       this.pendingRepaints.push({ x, y, R: radius + 20 });
@@ -274,6 +290,7 @@ export class CollisionWorld {
     this.changed = true;
     for (const segment of removed) {
       segment.erased = true;
+      this.segments.delete(segment);
       this.touch(segment);
       this.pendingRepaints.push({ x: segment.ax, y: segment.ay, R: Math.hypot(segment.bx - segment.ax, segment.by - segment.ay) + 12 });
     }

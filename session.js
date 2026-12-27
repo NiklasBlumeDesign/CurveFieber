@@ -264,6 +264,7 @@ export class HostSession {
     this.log = this.log.filter(entry => entry.seq > confirmed);
     let size = this.log.reduce((sum, entry) => sum + entry.text.length, 0);
     const colors = game.players.map(p => p.color);
+    this.trails.correct(game.holes.list.length ? 16 : 40);
     while (size < this.transport.logLimit) {
       const text = this.trails.take(colors);
       if (!text) break;
@@ -446,7 +447,7 @@ export class ClientSession {
       const seq = data.sq + i;
       if (seq <= this.ack || typeof text !== 'string') return;
       this.ack = seq;
-      if (this.trails.apply(text, piece => this.paint(piece))) this.repaint = true;
+      if (this.trails.apply(text, piece => this.paint(piece), performance.now(), this.game.holes.list.length ? 1.5 : 0)) this.repaint = true;
     });
   }
 
@@ -566,7 +567,8 @@ export class ClientSession {
     this.shown = { state: this.state, at: this.stateAt };
     game.wallPassUntil = this.state.wp ? game.now + 1000 : 0;
     this.showMessage();
-    if (this.repaint && now - (this.lastRepaint || 0) > 60) game.trailCanvasDirty = true;
+    if (game.holes.pullPieces(this.trails.pieces.values(), now)) game.trailCanvasDirty = true;
+    else if (this.repaint && now - (this.lastRepaint || 0) > 60) game.trailCanvasDirty = true;
   }
 
   // Puts the player where the reported state plus elapsed time says, and returns

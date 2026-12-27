@@ -33,6 +33,7 @@ export class BotBrain {
     this.seeds = new Float32Array(this.fineStride ** 2);              // only the cells that lines run through
     this.clearance = new Float32Array(this.fineStride ** 2).fill(999); // distance of every cell to the nearest line
     this.mapAt = -Infinity;
+    this.allAt = -Infinity;     // when it last looked at every line
     this.size = Math.ceil(game.width / COARSE);
     this.stride = this.size + 2; // a closed cell all around saves checks at the borders
     this.open = new Uint8Array(this.stride ** 2);
@@ -92,13 +93,16 @@ export class BotBrain {
     if (now - this.mapAt < 45 && now >= this.mapAt) return;
     this.mapAt = now;
     const { world } = this.game;
-    if (world.changed) {
+    // While a black hole moves all lines, looking at all of them every time would be too
+    // much work. They hardly get anywhere in between.
+    if (world.changed && (!this.game.holes.list.length || now - this.allAt > 150 || now < this.allAt)) {
+      this.allAt = now;
       this.seeds.fill(999);
       for (const bucket of world.grid.values()) this.sow(bucket);
+      world.changed = false;
     } else {
       this.sow(world.added);
     }
-    world.changed = false;
     world.added = [];
 
     // Spread the distances from cell to cell, once down and once up. The map has a

@@ -22,13 +22,14 @@ function encodePosition(value) {
 export class TrailSender {
   constructor(world) {
     this.world = world;
-    world.onChange = (segment, halves) => this.changed(segment, halves);
+    world.onChange = (segment, halves, later) => this.changed(segment, halves, later);
     this.clear();
   }
 
   clear() {
     this.pieces = [];
     this.dirty = new Set();
+    this.stale = new Set();   // moved in a way that guests can work out themselves
     this.current = new Map(); // player id -> piece still growing
   }
 
@@ -48,7 +49,7 @@ export class TrailSender {
     this.dirty.add(piece);
   }
 
-  changed(segment, halves) {
+  changed(segment, halves, later = false) {
     const piece = segment.piece;
     if (!piece) return;
     if (halves) {
@@ -57,7 +58,16 @@ export class TrailSender {
       halves.forEach(half => { half.piece = piece; });
     }
     piece.reshaped = true;
-    this.dirty.add(piece);
+    (later ? this.stale : this.dirty).add(piece);
+  }
+
+  // Sends some of those pieces after all, to correct what guests worked out.
+  correct(count) {
+    for (const piece of this.stale) {
+      if (count-- <= 0) break;
+      this.stale.delete(piece);
+      this.dirty.add(piece);
+    }
   }
 
   markAllDirty() {
@@ -109,6 +119,7 @@ export class TrailSender {
     const batch = [];
     for (const piece of this.dirty) {
       this.dirty.delete(piece);
+      this.stale.delete(piece);
       if (piece.reshaped) this.straighten(piece);
       batch.push(piece);
       if (batch.length >= PIECES_PER_BATCH) break;
@@ -149,7 +160,9 @@ export class TrailReceiver {
 
   // Applies a batch. Calls paint(piece) for pieces that are new or only grew;
   // returns true when something moved or vanished and all trails need repainting.
-  apply(text, paint) {
+  // Corrections of less than `tolerance` px do not count: they would only make lines jagged
+  // while a black hole moves them here as well.
+  apply(text, paint, now = 0, tolerance = 0) {
     const raw = atob(text);
     const view = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
     let repaint = false;
@@ -165,6 +178,13 @@ export class TrailReceiver {
         color: meta & 7, radius: view.getUint8(at + 3) / 16,
         ax: position(4), ay: position(6), bx: position(8), by: position(10)
       };
+      // When its two ends were drawn, roughly.
+      const before = this.pieces.get(id);
+      piece.start = before?.start ?? now;
+      if (tolerance && before && meta & RESHAPED && ['ax', 'ay', 'bx', 'by'].every(key => Math.abs(piece[key] - before[key]) < tolerance)) {
+        for (const key of ['ax', 'ay', 'bx', 'by']) piece[key] = before[key];
+      }
+      piece.end = before && meta & RESHAPED ? before.end : now;
       this.pieces.set(id, piece);
       if (meta & RESHAPED) repaint = true;
       else paint(piece);

@@ -3,17 +3,24 @@
 // swallows. Whoever touches it crashes. In the end it collapses and throws everyone near
 // it away. The host works all of this out; guests only draw it.
 
+import { gripAt } from './collision.js';
+
 const NOTICE = 1000;          // ms from its announcement until it opens
 const OPEN = 6000;            // ms
 const COLLAPSE = 300;         // ms at the end in which it shrinks
 const BURST = 400;            // ms in which it throws curves away
 const CORE = [14, 40];        // px, the deadly middle when it opens and at its largest
 const REACH = [135, 230];     // px around the middle in which curves are pulled
-const LINE_REACH = 95;        // px beyond the deadly middle in which lines are pulled
+const LINE_REACH = 95;        // px beyond the deadly middle in which lines are drawn in fast
 const LINE_SPEED = 120;       // px per second, right at its edge
+const FAR_SPEED = [14, 44];   // px per second, all over the arena: at the far end and close by
 const LINE_STEP = 33;         // ms between two moves of the lines
 const FULL = 800;             // px of line that let it grow by about two thirds
-const BURST_REACH = 60;       // px further than it pulled before
+const BURST_PUSH = 200;       // ms in which curves are faster because of it
+const BURST_REACH = 30;       // px further than it pulled before
+
+// FAR_SPEED by whole px of distance: looked up thousands of times per move.
+const FAR = Float32Array.from({ length: 1450 }, (_, px) => FAR_SPEED[0] + (FAR_SPEED[1] - FAR_SPEED[0]) * Math.exp(-px / 250));
 
 const mix = ([from, to], share) => from + (to - from) * share;
 
@@ -74,7 +81,7 @@ export class BlackHoles {
     if (distance >= reach) return 0;
     const towards = Math.atan2(dy, dx) - angle + (burst ? Math.PI : 0);
     const delta = Math.atan2(Math.sin(towards), Math.cos(towards));
-    if (burst) return Math.sign(delta) * Math.min(Math.abs(delta) * 4, 3 * (1 - distance / reach) + .5);
+    if (burst) return Math.sign(delta) * Math.min(Math.abs(delta) * 4, 1.5 * (1 - distance / reach) + .25);
     const core = mix(CORE, hole.growth);
     const near = 1 - Math.max(0, distance - core) / (reach - core);
     const facing = Math.min(1, 1 + Math.cos(delta)); // whoever drives away gets away
@@ -92,7 +99,7 @@ export class BlackHoles {
         game.sfx('burst');
         for (const player of game.players) {
           if (this.grips(player) && Math.hypot(player.x - hole.x, player.y - hole.y) < this.reach(hole) + BURST_REACH) {
-            game.powerups.setTimed(player, 'speedMult', BURST / 1000);
+            game.powerups.setTimed(player, 'speedMult', BURST_PUSH / 1000);
           }
         }
       }
@@ -107,16 +114,60 @@ export class BlackHoles {
         if (!player.alive || player.rewind || player.has('ghost') || player.switchImmuneUntil > game.now) continue;
         if (Math.hypot(player.x - hole.x, player.y - hole.y) < core + player.thickness() / 2) game.kill(player);
       }
-      if (game.simNow - hole.linesAt < LINE_STEP) continue;
+      if (game.simNow - hole.linesAt < (game.frameTime > 21 ? LINE_STEP * 2 : LINE_STEP)) continue; // spare a slow phone
       const seconds = (game.simNow - hole.linesAt) / 1000;
       hole.linesAt = game.simNow;
-      game.world.pullIn(hole.x, hole.y, core, core + LINE_REACH, LINE_SPEED * seconds, game.simNow);
+      game.world.pullIn(hole.x, hole.y, core + LINE_REACH, this.linePull(hole, core, seconds), game.simNow);
+      game.redrawTrails = true;
       for (const segment of game.world.removeNear(hole.x, hole.y, core - 3)) hole.eaten += segment.naturalLen;
       const { items } = game.powerups;
       game.powerups.items = items.filter(item => Math.hypot(item.x - hole.x, item.y - hole.y) > core + 16);
       hole.eaten += (items.length - game.powerups.items.length) * 150;
     }
     this.list = this.list.filter(hole => game.now < hole.at + OPEN + BURST);
+  }
+
+  // How far a point of a line moves in some seconds, by its distance from the hole.
+  linePull(hole, core, seconds) {
+    const begin = Math.min(1, (this.game.now - hole.at) / 800);
+    const edge = core + LINE_REACH;
+    return distance => {
+      let speed = FAR[distance | 0] || FAR_SPEED[0];
+      if (distance < edge) {
+        const near = Math.min(1, (edge - distance) / LINE_REACH);
+        speed += LINE_SPEED * near * Math.sqrt(near);
+      }
+      return begin * seconds * speed;
+    };
+  }
+
+  // Guests move the lines in the same way, which looks smoother and takes far less data
+  // than to send all of them again and again. Returns whether anything moved.
+  pullPieces(pieces, now) {
+    const seconds = Math.min(.1, (now - (this.piecesAt ?? now)) / 1000);
+    const holes = this.list.filter(hole => this.core(hole, this.game.now));
+    if (!holes.length) {
+      this.piecesAt = now;
+      return false;
+    }
+    if (seconds * 1000 < LINE_STEP - 4) return false;
+    this.piecesAt = now;
+    for (const hole of holes) {
+      const pull = this.linePull(hole, this.core(hole, this.game.now), seconds);
+      const share = (x, y, drawn) => {
+        const distance = Math.hypot(hole.x - x, hole.y - y);
+        return distance > 1 ? Math.min(1, pull(distance) * gripAt(now - drawn) / distance) : 0;
+      };
+      for (const piece of pieces) {
+        const a = share(piece.ax, piece.ay, piece.start);
+        const b = share(piece.bx, piece.by, piece.end);
+        piece.ax += (hole.x - piece.ax) * a;
+        piece.ay += (hole.y - piece.ay) * a;
+        piece.bx += (hole.x - piece.bx) * b;
+        piece.by += (hole.y - piece.by) * b;
+      }
+    }
+    return true;
   }
 
   // Without steering or with fixed corners there would be no way to resist.
