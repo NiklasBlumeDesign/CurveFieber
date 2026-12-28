@@ -3,7 +3,7 @@ import { SPECIAL_ROUNDS } from './special.js';
 import { SONGS } from './songs.js';
 import { sidesOf, TEAM_PLAYERS, TEAMS } from './teams.js';
 
-export const ROSTER = [
+const ROSTER = [
   { name: 'Pinky', color: '#FF66CC', left: 'ArrowLeft', right: 'ArrowRight' },
   { name: 'Willem', color: '#66FFFF', left: 'Digit1', right: 'KeyQ' },
   { name: 'Fred', color: '#FF2A2A', left: 'KeyA', right: 'KeyS' },
@@ -12,7 +12,7 @@ export const ROSTER = [
   { name: 'Greydon', color: '#FF9900', left: 'KeyO', right: 'KeyP' }
 ];
 
-export function keyLabel(code) {
+function keyLabel(code) {
   const map = {
     ArrowLeft: '←', ArrowRight: '→', ArrowUp: '↑', ArrowDown: '↓',
     Space: 'SPACE', Comma: ',', Period: '.', KeyQ: 'Q', Digit1: '1'
@@ -34,6 +34,15 @@ function randomPersonality() {
   };
 }
 
+// The picture and name of a power-up or a special round.
+function tile(tag, { icon, name }, on) {
+  const el = document.createElement(tag);
+  el.className = `power-toggle${on ? '' : ' off'}`;
+  el.title = name;
+  el.innerHTML = `<img class="power-icon" src="${icon}" alt=""><span>${name}</span>`;
+  return el;
+}
+
 export class UI {
   constructor(onPlay) {
     this.onPlay = onPlay;
@@ -52,12 +61,8 @@ export class UI {
     this.alwaysSpecial = false; // every round is a special one
     try { this.alwaysSpecial = localStorage.getItem('curve-fieber-always') === 'on'; } catch { /* private mode */ }
     this.soundEnabled = true;
-    this.song = null;        // the one for matches, or null: all in turn
     this.musicChoice = null; // 'on' or 'off' once someone chose
-    try {
-      this.musicChoice = localStorage.getItem('curve-fieber-music');
-      this.song = SONGS.find(song => song.id === localStorage.getItem('curve-fieber-match-song')) || null;
-    } catch { /* private mode */ }
+    try { this.musicChoice = localStorage.getItem('curve-fieber-music'); } catch { /* private mode */ }
     this.binding = null;
     this.screen = 'home';
     this.capturedPadIndex = null; // pad whose last press was consumed as a key binding
@@ -109,23 +114,18 @@ export class UI {
     });
 
     const powerList = document.querySelector('#power-toggle-list');
-    powerList.innerHTML = '';
-    POWER_TYPES.forEach(type => {
-      const button = document.createElement('button');
-      button.className = 'power-toggle';
-      button.dataset.power = type.id;
-      button.title = type.name;
-      if (type.icon) {
-        button.innerHTML = `<img class="power-icon" src="${type.icon}" alt=""><span>${type.name}</span>`;
-      } else {
-        button.innerHTML = `<i style="background:${type.border}"></i><span>${type.name}</span>`;
-      }
-      button.addEventListener('click', () => {
-        this.enabledPowerups[type.id] = !this.enabledPowerups[type.id];
-        button.classList.toggle('off', !this.enabledPowerups[type.id]);
-      });
-      powerList.appendChild(button);
-    });
+    const addToggles = (list, types, enabled) => {
+      list.replaceChildren(...types.map(type => {
+        const button = tile('button', type, enabled[type.id]);
+        button.dataset.id = type.id;
+        button.onclick = () => {
+          enabled[type.id] = !enabled[type.id];
+          button.classList.toggle('off', !enabled[type.id]);
+        };
+        return button;
+      }));
+    };
+    addToggles(powerList, POWER_TYPES, this.enabledPowerups);
     document.querySelectorAll('#mode-choice button').forEach(button => {
       button.onclick = () => {
         this.teams = button.dataset.mode === 'teams';
@@ -164,19 +164,7 @@ export class UI {
       };
     }
     showRounds();
-    roundList.innerHTML = '';
-    SPECIAL_ROUNDS.forEach(type => {
-      const button = document.createElement('button');
-      button.className = 'power-toggle';
-      button.dataset.round = type.id;
-      button.title = type.label;
-      button.innerHTML = `<img class="power-icon" src="${type.icon}" alt=""><span>${type.label}</span>`;
-      button.addEventListener('click', () => {
-        this.enabledRounds[type.id] = !this.enabledRounds[type.id];
-        button.classList.toggle('off', !this.enabledRounds[type.id]);
-      });
-      roundList.appendChild(button);
-    });
+    addToggles(roundList, SPECIAL_ROUNDS.map(type => ({ ...type, name: type.label })), this.enabledRounds);
     // Preset buttons (filter-style pills) bulk-set all power-up toggles.
     const PRESETS = {
       all: POWER_TYPES.map(t => t.id),
@@ -187,7 +175,7 @@ export class UI {
       btn.addEventListener('click', () => {
         const enabledIds = new Set(PRESETS[btn.dataset.preset]);
         POWER_TYPES.forEach(type => { this.enabledPowerups[type.id] = enabledIds.has(type.id); });
-        powerList.querySelectorAll('.power-toggle').forEach(el => el.classList.toggle('off', !enabledIds.has(el.dataset.power)));
+        powerList.querySelectorAll('.power-toggle').forEach(el => el.classList.toggle('off', !enabledIds.has(el.dataset.id)));
       });
     });
 
@@ -245,6 +233,15 @@ export class UI {
     });
   }
 
+  // Which power-ups the host has turned on, for the guests: one character each, 0 or 1.
+  showPowerups(states) {
+    if (states === this.shownPowerups) return;
+    this.shownPowerups = states;
+    const on = POWER_TYPES.filter((_, i) => states[i] === '1').length;
+    document.querySelector('#guest-powerup-count').textContent = `${on} of ${POWER_TYPES.length} on`;
+    document.querySelector('#guest-powerup-list').replaceChildren(...POWER_TYPES.map((type, i) => tile('div', type, states[i] === '1')));
+  }
+
   // A key box waits for a key or a controller button after a click. The left one hands on
   // to the right one, so that one click is enough for both.
   wireKeys(row, player) {
@@ -292,16 +289,13 @@ export class UI {
     list.classList.toggle('hidden', !open);
     button.setAttribute('aria-expanded', open);
     if (!open) return;
-    list.replaceChildren(...[null, ...SONGS].map(song => {
+    list.replaceChildren(...SONGS.map(song => {
       const row = document.createElement('button');
-      row.textContent = song ? song.name : 'All in turn';
-      row.classList.toggle('chosen', song === this.song);
+      row.textContent = song.name;
+      row.classList.toggle('chosen', song === this.matchSong());
       row.onclick = () => {
         this.toggleSongList(false);
-        if (song === this.song) return;
-        this.song = song;
-        try { localStorage.setItem('curve-fieber-match-song', song ? song.id : 'all'); } catch { /* private mode */ }
-        this.onSong?.();
+        if (song !== this.matchSong()) this.onSong(song);
       };
       return row;
     }));

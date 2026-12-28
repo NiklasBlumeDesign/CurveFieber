@@ -140,7 +140,7 @@ body {
   cursor: pointer;
 }
 .preset-button:hover { border-color: var(--gold); color: #fff; }
-.power-toggle i { width: 10px; height: 10px; border-radius: 50%; }
+div.power-toggle { cursor: default; }
 .power-icon { width: 36px; height: 36px; object-fit: contain; image-rendering: auto; flex: none; }
 .primary-button {
   width: 100%;
@@ -325,19 +325,6 @@ body {
 #song-button:disabled { cursor: default; }
 #song-button:disabled b { color: #999; }
 #song-button:disabled b::after { content: none; }
-.continue-hint {
-  margin-top: 40px;
-  color: white;
-  font-size: 18px;
-  font-weight: 900;
-  line-height: 1.25;
-}
-/* Keep the hint's space reserved so showing/hiding it never makes the
-   scoreboard (centered flex column) jump vertically. */
-#continue-hint.hidden {
-  display: block !important;
-  visibility: hidden;
-}
 
 #song-list { position: fixed; z-index: 4; overflow-y: auto; border: 2px solid #e5c100; background: #000; }
 #song-list button { display: block; width: 100%; min-height: 38px; padding: 0 16px; border: 0; background: transparent; color: #e5c100; font: 700 14px Arial, Helvetica, sans-serif; text-align: left; white-space: nowrap; cursor: pointer; touch-action: manipulation; }
@@ -478,9 +465,8 @@ input { user-select: text; -webkit-user-select: text; }
 
 .touch #scoreboard { z-index: 2; padding: 6px 10px; background: transparent; pointer-events: none; }
 .touch #scoreboard button { pointer-events: auto; }
-.touch .goal-label, .touch .point-difference, .touch .game-option:not(#song-button) b, .touch #song-button span, .touch .continue-hint { display: none !important; }
+.touch .goal-label, .touch .point-difference, .touch .game-option:not(#song-button) b, .touch #song-button span { display: none !important; }
 
-.touch #continue-hint.hidden { display: none !important; }
 .touch .goal-score { min-width: 0; margin: 0; font-size: 22px; line-height: 1; }
 .touch .goal-score::before { content: "Goal "; font-size: 14px; }
 .touch #score-list { margin: 0; }

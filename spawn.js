@@ -25,13 +25,13 @@ const cross = (a, b) => {
   return onA > -BEHIND && onA < a.ahead && onB > -BEHIND && onB < b.ahead;
 };
 
-export function pathGap(a, b) {
+function pathGap(a, b) {
   if (cross(a, b)) return 0;
   const ends = path => [-BEHIND, path.ahead].map(t => [path.x + path.dx * t, path.y + path.dy * t]);
   return Math.min(...ends(a).map(([x, y]) => distanceToPath(x, y, b)), ...ends(b).map(([x, y]) => distanceToPath(x, y, a)));
 }
 
-export function wallAhead({ x, y, dx, dy }, size) {
+function wallAhead({ x, y, dx, dy }, size) {
   return Math.min(dx > 0 ? (size - x) / dx : dx < 0 ? -x / dx : Infinity, dy > 0 ? (size - y) / dy : dy < 0 ? -y / dy : Infinity);
 }
 

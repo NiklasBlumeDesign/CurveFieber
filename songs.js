@@ -60,7 +60,7 @@ export const SONGS = [
 
 export const LOBBY_SONG = SONGS[0];
 
-// These play one after the other in matches, unless one song was chosen.
+// These play one after the other in matches. When one is picked, it goes on from there.
 export const PLAYLIST = SONGS.filter(song => song !== LOBBY_SONG);
 
 // Seconds from the beginning of a song to where it starts over.

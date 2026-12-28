@@ -26,6 +26,8 @@ const LURE_POWER = .45;       // right at the line, compared with steering
 const BOMB_FUSE = 3000;       // ms
 const BOMB_RADIUS = 130;
 
+const connectedPads = () => Array.from(navigator.getGamepads?.() || []).filter(pad => pad?.connected);
+
 class Game {
   constructor() {
     this.canvas = document.querySelector('#game-canvas');
@@ -55,8 +57,9 @@ class Game {
     this.wallInner = this.border + 3;
     this.world = new CollisionWorld(24);
     this.audio = new AudioManager();
-    this.music = new Music(this.audio, () => (this.net ? this.net.songStart() : this.songStart));
+    this.music = new Music(this.audio, () => this.songStartedAt());
     this.track = 0;           // which song of the playlist is next or playing
+    this.extraSong = null;    // one that is not in the playlist, picked for once
     this.songStart = null;    // when the music began, for play on one device
     this.bots = new BotBrain(this);
     this.powerups = new PowerUpSystem(this);
@@ -65,7 +68,8 @@ class Game {
     this.ui.onTeams = () => this.net && this.online.showRoster();
     setUpFullscreen(this.ui);
     this.ui.onMusic = () => this.updateMusic();
-    this.ui.onSong = () => this.changeSong();
+    this.ui.onSong = song => this.pickSong(song);
+    this.ui.matchSong = () => this.matchSong();
     this.showSong();
     document.addEventListener('visibilitychange', () => {
       this.updateMusic();
@@ -73,6 +77,9 @@ class Game {
     });
     this.audio.session(this.ui.musicChoice !== 'off');
     this.keys = new Set();
+    this.padMenuPrev = new Map(); // which menu buttons of each controller were held
+    this.padRetry = 0;
+    this.magnetFieldSince = new Map();
     this.enabledPowerups = {};
     this.players = [];
     this.now = performance.now(); // the game's clock
@@ -157,13 +164,10 @@ class Game {
     const el = this.roundMessage;
     if (this.paused) {
       this.messageBefore = [el.textContent, el.style.color];
-      el.textContent = 'PAUSED';
-      el.style.color = '#fff';
-      el.style.textShadow = '2px 2px 3px #000';
+      this.say('PAUSED');
     } else {
       [el.textContent, el.style.color] = this.messageBefore;
     }
-    document.querySelector('#continue-hint').classList.toggle('hidden', !this.paused);
     el.classList.toggle('tap-on', this.paused);
   }
 
@@ -189,13 +193,13 @@ class Game {
   }
 
   // Music plays in the lobby and during matches, unless someone turned it off on this
-  // phone. The lobby has its own song. Matches have the chosen one, or all in turn.
+  // phone. The lobby has its own song, matches have the others in turn.
   updateMusic() {
     const { screen } = this.ui;
     const on = this.ui.musicChoice !== 'off';
     this.ui.showMusic(on);
     const plays = screen !== 'home';
-    if (this.musicScreen === 'game-screen' && screen !== 'game-screen') this.track++; // the next match goes on with the next one
+    if (this.musicScreen === 'game-screen' && screen !== 'game-screen') this.nextSong(); // for the next match
     this.musicScreen = screen;
     if (!plays) {
       this.music.choose(LOBBY_SONG);
@@ -209,32 +213,36 @@ class Game {
     if (this.net?.isHost !== false) this.showSong();
   }
 
-  matchSong(ahead = 0) { return this.ui.song || PLAYLIST[(this.track + ahead) % PLAYLIST.length]; }
+  songStartedAt() { return this.net ? this.net.songStart() : this.songStart; }
+
+  matchSong() { return this.extraSong || PLAYLIST[this.track]; }
+
+  nextSong() {
+    this.track = (this.track + 1) % PLAYLIST.length;
+    this.extraSong = null;
+  }
 
   // Goes on to the next song when one is over. The host does it for everyone.
   followPlaylist() {
-    if (this.ui.song || this.musicScreen !== 'game-screen' || this.net?.isHost === false) return;
-    const startedAt = this.net ? this.net.songStart() : this.songStart;
+    if (this.musicScreen !== 'game-screen' || this.net?.isHost === false) return;
+    const startedAt = this.songStartedAt();
     if (startedAt === null) return;
     const left = endOf(this.music.song) - (performance.now() - startedAt) / 1000;
-    this.upcoming = left < 25 ? this.matchSong(1) : null; // time to fetch it
+    this.upcoming = left < 25 ? PLAYLIST[(this.track + 1) % PLAYLIST.length] : null; // time to fetch it
     if (this.upcoming && this.ui.musicChoice !== 'off') this.music.download(this.upcoming).catch(() => {});
     if (left > 0) return;
-    this.track++;
+    this.nextSong();
     this.upcoming = null;
     this.updateMusic();
   }
 
-  // The host chooses the song for everyone in the room.
-  changeSong() {
-    // Back to all in turn: go on from the song that is playing.
-    const playing = this.music.song;
-    if (!this.ui.song && PLAYLIST.includes(playing)) {
-      this.track = PLAYLIST.indexOf(playing);
-      // It may have been round several times: what counts is where it is now.
-      const startedAt = this.net ? this.net.songStart() : this.songStart;
-      const rounds = Math.floor(((performance.now() - startedAt) / 1000 - playing.loopStart) / playing.length);
-      if (startedAt !== null && rounds > 0) this.setSongStart(startedAt + rounds * playing.length * 1000);
+  // The host picks what everyone hears now. After it, the playlist goes on from there.
+  pickSong(song) {
+    if (PLAYLIST.includes(song)) {
+      this.track = PLAYLIST.indexOf(song);
+      this.extraSong = null;
+    } else {
+      this.extraSong = song;
     }
     this.upcoming = null;
     this.updateMusic();
@@ -243,12 +251,11 @@ class Game {
   // Goes on if it is playing already. Otherwise it starts from its beginning, as soon as
   // this phone has loaded it.
   async playSong(song) {
-    const startedAt = () => (this.net ? this.net.songStart() : this.songStart);
-    if (song === this.music.song && startedAt() !== null) return;
+    if (song === this.music.song && this.songStartedAt() !== null) return;
     this.music.choose(song);
     this.setSongStart(null);
     if (this.ui.musicChoice !== 'off') await this.music.load().catch(() => {});
-    if (startedAt() === null && song === this.music.song) this.setSongStart(performance.now() + 700); // enough for everyone to hear about it
+    if (this.songStartedAt() === null && song === this.music.song) this.setSongStart(performance.now() + 700); // enough for everyone to hear about it
   }
 
   setSongStart(time) {
@@ -342,11 +349,7 @@ class Game {
     this.startAt = Infinity; // wait for spacebar to begin
     this.roundMessage.classList.remove('tap-on'); // left during a pause
     this.mode = 'playing';
-    this.roundMessage.textContent = isTouchDevice() ? 'Tap to start' : 'Press Space to start';
-    this.roundMessage.style.color = '#fff';
-    this.roundMessage.style.textShadow = '2px 2px 3px #000';
-    document.querySelector('#continue-hint').textContent = '';
-    document.querySelector('#continue-hint').classList.add('hidden');
+    this.say(isTouchDevice() ? 'Tap to start' : 'Press Space to start');
     this.ui.updateScores(this.players);
     this.net?.roundReset();
   }
@@ -357,36 +360,25 @@ class Game {
     this.sliding.clear();
     this.net?.trailsCleared();
     this.trailCanvasDirty = false;
-    this.trailCtx.save();
+    this.clearTrailCanvas();
+  }
+
+  clearTrailCanvas() {
     this.trailCtx.setTransform(1, 0, 0, 1, 0, 0);
-    this.trailCtx.clearRect(0, 0, this.trailCanvas.width, this.trailCanvas.height);
-    this.trailCtx.restore();
+    this.trailCtx.clearRect(0, 0, this.pixelWidth, this.pixelHeight);
+    this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
   }
 
   rebuildTrailCanvas() {
+    this.clearTrailCanvas();
+    this.trailCanvasDirty = false;
     if (this.mode === 'client') {
-      this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
-      this.net.rebuildTrailCanvas();
+      this.net.redrawTrails();
       return;
     }
     this.undrawn = [];
-    const segments = new Set();
-    for (const bucket of this.world.grid.values()) {
-      for (const segment of bucket) segments.add(segment);
-    }
-
-    // Resetting the backing dimensions is the only way to guarantee that no
-    // stale destination pixels from the previous trail color survive in gaps.
-    this.trailCanvas.width = this.pixelWidth;
-    this.trailCanvas.height = this.pixelHeight;
-    this.trailCtx = this.trailCanvas.getContext('2d');
-    this.trailCtx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
-    this.trailCtx.globalCompositeOperation = 'source-over';
-    this.trailCtx.globalAlpha = 1;
-    this.trailCtx.lineCap = 'round';
-    this.strokeSegments(segments);
     this.world.pendingRepaints = [];
-    this.trailCanvasDirty = false;
+    this.strokeSegments(this.world.segments);
   }
 
   switchPlayers() {
@@ -397,8 +389,7 @@ class Game {
     this.special.flood.delay(1000);
     this.special.kraken.letAllGo();
     this.special.kraken.delay(1000);
-    this.roundMessage.textContent = 'SWITCH!';
-    this.roundMessage.style.color = '#66aaff';
+    this.say('SWITCH!', '#66aaff');
 
     if (active.length < 2) {
       this.world.refreshImmunity(this.now);
@@ -409,40 +400,14 @@ class Game {
     // takes over the position, heading, trail timers, and timed powerups of
     // the player it rotates to.
     const offset = 1 + Math.floor(Math.random() * (active.length - 1));
-    for (const player of active) player.stopRewind();
-    const snapshots = active.map(player => ({
-      x: player.x,
-      y: player.y,
-      angle: player.angle,
-      slip: player.slip,
-      owner: player.id,
-      status: { ...player.status },
-      gapTimer: player.gapTimer,
-      gapRemaining: player.gapRemaining,
-      gapThickness: player.gapThickness,
-      leftPressed: player.leftPressed,
-      rightPressed: player.rightPressed,
-      lastSharpLeft: player.lastSharpLeft,
-      lastSharpRight: player.lastSharpRight
-    }));
+    for (const player of active) player.stopRewind(); // the past will belong to another curve
+    const moving = ['x', 'y', 'angle', 'slip', 'status', 'gapTimer', 'gapRemaining', 'gapThickness', 'leftPressed', 'rightPressed', 'lastSharpLeft', 'lastSharpRight'];
+    const snapshots = active.map(player => ({ owner: player.id, state: Object.fromEntries(moving.map(key => [key, player[key]])) }));
 
     active.forEach((player, index) => {
-      const source = snapshots[(index + offset) % active.length];
-      player.x = source.x;
-      player.y = source.y;
-      player.angle = source.angle;
-      player.slip = source.slip;
+      Object.assign(player, snapshots[(index + offset) % active.length].state);
       // Only a brief 100 ms grace is needed after the one-second visual pause.
       player.switchImmuneUntil = this.switchPauseUntil + 100;
-      player.stopRewind(); // the past belongs to another curve now
-      player.status = { ...source.status };
-      player.gapTimer = source.gapTimer;
-      player.gapRemaining = source.gapRemaining;
-      player.gapThickness = source.gapThickness;
-      player.leftPressed = source.leftPressed;
-      player.rightPressed = source.rightPressed;
-      player.lastSharpLeft = source.lastSharpLeft;
-      player.lastSharpRight = source.lastSharpRight;
     });
 
     // Reassign whole existing trail groups by the source player they came from.
@@ -450,19 +415,12 @@ class Game {
     // switch-boundary position, so old and new halves become one trail.
     const newOwners = new Map(active.map((player, index) => [snapshots[(index + offset) % active.length].owner, player]));
 
-    // A segment on the edge of a grid cell is in several buckets, but must change
-    // hands only once.
-    const done = new Set();
-    for (const bucket of this.world.grid.values()) {
-      for (const segment of bucket) {
-        if (done.has(segment)) continue;
-        done.add(segment);
-        const player = newOwners.get(segment.owner);
-        if (!player) continue;
-        segment.owner = player.id;
-        segment.color = player.color;
-        this.world.touch(segment);
-      }
+    for (const segment of this.world.segments) {
+      const player = newOwners.get(segment.owner);
+      if (!player) continue;
+      segment.owner = player.id;
+      segment.color = player.color;
+      this.world.touch(segment);
     }
 
     // Rebuild the whole offscreen trail in one pass. This removes stale pixels
@@ -808,7 +766,7 @@ class Game {
     }
 
     const wallPass = player.has('ghost') || player.has('wallpass') || this.now < this.wallPassUntil;
-    let wrapped = false;
+    let wrapped = false; // then no line leads there, it would span the arena
     if (wallPass) {
       const wx = this.wrap(nx);
       const wy = this.wrap(ny);
@@ -823,21 +781,12 @@ class Game {
       this.kill(player);
       return;
     }
-    // On wrap the old head spot is on the far edge: skip trail drawing so no
-    // segment spans the arena.
-
     // Wall-pass lets you through the border only; trails still kill (ghost phases too).
     // Magnet holders additionally phase through trail segments near their field —
     // the force field keeps them pushed away, so contact can't happen anyway.
-    const magnetPhasing = player.has('magnet');
     if (!player.has('ghost')) {
-      let ignore = null;
-      if (magnetPhasing) {
-        ignore = new Set();
-        const R = this.magnetRadius(player);
-        for (const s of this.world.segmentsWithin(nx, ny, R)) ignore.add(s);
-      }
-      if (this.world.collides(player, nx, ny, player.thickness() / 2, this.now, ignore, switchGrace)) {
+      const ignore = player.has('magnet') ? new Set(this.world.segmentsWithin(nx, ny, this.magnetRadius(player))) : null;
+      if (!switchGrace && this.world.collides(player, nx, ny, player.thickness() / 2, this.now, ignore)) {
         this.kill(player);
         return;
       }
@@ -922,7 +871,6 @@ class Game {
   // expiry or death). The magnetic field follows the holder while active, so new
   // segments entering the band are baked every tick too.
   buildMagnetFields() {
-    if (!this.magnetFieldSince) this.magnetFieldSince = new Map();
     const fields = [];
     const holders = new Set();
     for (const player of this.players) {
@@ -1011,10 +959,7 @@ class Game {
     this.undrawn = [];
     this.world.pendingRepaints = [];
     const ctx = this.trailCtx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, this.pixelWidth, this.pixelHeight);
-    ctx.restore();
+    this.clearTrailCanvas();
     const strokes = new Map();
     for (const segment of this.world.segments) {
       if (segment.skid) continue;
@@ -1042,7 +987,7 @@ class Game {
   // One stroke per color and width: thousands of single ones would take a phone
   // several frames.
   // Lines that still slide on ice are drawn anew for every picture instead.
-  strokeSegments(segments, ctx = this.trailCtx) {
+  strokeSegments(segments, ctx = this.trailCtx, colorOf = segment => segment.color) {
     const groups = new Map();
     for (const segment of segments) {
       if (segment.skid && ctx === this.trailCtx) continue;
@@ -1052,7 +997,7 @@ class Game {
     }
     ctx.lineCap = 'round';
     for (const group of groups.values()) {
-      ctx.strokeStyle = group[0].color || '#ffffff';
+      ctx.strokeStyle = colorOf(group[0]) || '#ffffff';
       ctx.lineWidth = group[0].radius * 2;
       ctx.beginPath();
       for (const segment of group) {
@@ -1118,27 +1063,20 @@ class Game {
 
   // Look up a connected pad by its gamepad.index.
   getPad(index) {
-    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
-    return pads.find(pad => pad && pad.connected && pad.index === index) || null;
+    return connectedPads().find(pad => pad.index === index) || null;
   }
 
   // Menu actions from any connected pad: A/Start presses like Space, B escapes.
   pollPadMenu() {
-    if (!this.padMenuPrev) this.padMenuPrev = new Map();
-    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()) : [];
+    const pads = connectedPads();
     // Chrome hides gamepads until the page has been focused/interacted with — or
     // the pad was plugged in before the page loaded. Retry assignments occasionally
     // while any human player still lacks a controller (once per second at 60fps).
-    if (this._padRetry === undefined) this._padRetry = 0;
-    this._padRetry++;
-    if (this._padRetry % 60 === 0) {
-      if (!pads.some(p => p && p.connected) || this.players.some(p => !p.bot && p.padIndex == null)) this.refreshPadAssignment();
-    }
+    if (++this.padRetry % 60 === 0 && pads.length && this.players.some(p => !p.bot && p.padIndex == null)) this.refreshPadAssignment();
     const btnDown = (pad, i) => !!(pad.buttons[i] && (pad.buttons[i].pressed || pad.buttons[i].value > .4));
     // Xbox One pads often lack the "standard" mapping hint on Windows; also poll
     // Start/Select by their XInput indices as a fallback.
     for (const pad of pads) {
-      if (!pad || !pad.connected) continue;
       // A and B only act as menu buttons while nobody steers with them on this pad.
       const steers = code => this.mode !== 'lobby' && this.players.some(p =>
         !p.bot && p.padIndex === pad.index && (p.keys.left === code || p.keys.right === code));
@@ -1166,7 +1104,7 @@ class Game {
   // the remaining humans fill the free pads in roster order. Runs on
   // connect/disconnect and at match start.
   refreshPadAssignment() {
-    const pads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(p => p && p.connected) : [];
+    const pads = connectedPads();
     const connected = index => index != null && pads.some(p => p.index === index);
     const humans = this.players.filter(p => !p.bot && !p.remote);
     const taken = new Set();
@@ -1228,12 +1166,10 @@ class Game {
       this.wonAt = performance.now();
       this.result = result(winner, sides, this.rounds, this.targetScore);
       this.roundMessage.textContent = '';
-      document.querySelector('#continue-hint').textContent = '';
       this.sfx('win');
     } else {
       this.showWinBanner(best ? `${best.name} wins round` : 'Tie', best ? best.color : '#e5c100');
       this.mode = 'roundover-message';
-      document.querySelector('#continue-hint').textContent = '';
     }
   }
 
@@ -1246,28 +1182,24 @@ class Game {
     this.winnerShow.frame(timestamp, this.mode === 'lobby' ? null : this.result, hint);
   }
 
+  // Writes in the middle of the arena.
+  say(text, color = '#fff', shadow = '2px 2px 3px #000') {
+    this.roundMessage.textContent = text;
+    this.roundMessage.style.color = color;
+    this.roundMessage.style.textShadow = shadow;
+  }
+
   // Coloured outline win banner. While mode is roundover-message Space keeps the
   // text; on roundover it swaps to "Press Space for next round".
   showWinBanner(text, color) {
-    const el = this.roundMessage;
-    el.textContent = text;
-    // Inverted: winner-coloured text with a white outline.
-    el.style.color = color;
     // A tie is gold itself: with a gold outline, it would look like printed twice.
-    el.style.textShadow = color === '#e5c100' ? '2px 2px 3px #000' : [
-      '-2px -2px 0 #e5c100', '2px -2px 0 #e5c100', '-2px 2px 0 #e5c100', '2px 2px 0 #e5c100',
-      '3px 3px 5px #000'
-    ].join(',');
+    if (color === '#e5c100') this.say(text, color);
+    else this.say(text, color, '-2px -2px 0 #e5c100, 2px -2px 0 #e5c100, -2px 2px 0 #e5c100, 2px 2px 0 #e5c100, 3px 3px 5px #000');
   }
 
   advanceAfterWin() {
-    if (this.mode !== 'roundover-message') return false;
     this.mode = 'roundover';
-    this.roundMessage.textContent = isTouchDevice() ? 'Tap for next round' : 'Press Space for next round';
-    this.roundMessage.style.color = '#fff';
-    this.roundMessage.style.textShadow = '2px 2px 3px #000';
-    document.querySelector('#continue-hint').classList.remove('hidden');
-    return true;
+    this.say(isTouchDevice() ? 'Tap for next round' : 'Press Space for next round');
   }
 
   endMatchToLobby() {

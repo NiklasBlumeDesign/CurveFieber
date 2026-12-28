@@ -16,7 +16,7 @@ const MAX_OFFSET = .6;        // px between a piece and the true line
 const ID_HIGH_BITS = 3;       // position of the upper three id bits in the flags byte
 const POSITION_OFFSET = 512; // force fields can push trails past the border
 const POSITION_SCALE = 32;
-export const PIECES_PER_BATCH = 70;
+const PIECES_PER_BATCH = 70;
 
 function encodePosition(value) {
   return Math.max(0, Math.min(65535, Math.round((value + POSITION_OFFSET) * POSITION_SCALE)));

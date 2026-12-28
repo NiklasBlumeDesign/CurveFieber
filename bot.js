@@ -100,7 +100,7 @@ export class BotBrain {
     if (world.changed && (!(this.game.holes.list.length || this.game.sliding.lines.length) || now - this.allAt > 150 || now < this.allAt)) {
       this.allAt = now;
       this.seeds.fill(999);
-      for (const bucket of world.grid.values()) this.sow(bucket);
+      this.sow(world.segments);
       world.changed = false;
     } else {
       this.sow(world.added);

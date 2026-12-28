@@ -62,7 +62,11 @@
           <div id="online-powerups"></div>
           <button id="start-online" class="primary-button sticky-button">PLAY</button>
         </div>
-        <p id="guest-wait" class="room-hint">Waiting for the host to start.</p>
+        <div id="guest-view">
+          <p id="guest-wait" class="room-hint">Waiting for the host to start.</p>
+          <div class="section-head"><h2>POWER-UPS</h2><span id="guest-powerup-count" class="online-note"></span></div>
+          <div id="guest-powerup-list" class="power-grid"></div>
+        </div>
       </div>
     </section>
 
@@ -122,7 +126,6 @@
           <button id="song-button" class="game-option" aria-haspopup="true" aria-expanded="false"><span>Song</span><b></b></button>
           <button id="exit-match" class="game-option" aria-label="Leave match">Exit</button>
         </div>
-        <div id="continue-hint" class="continue-hint hidden">Space to<br>continue</div>
       </aside>
       <div id="touch-pads"></div>
       <div id="song-list" class="hidden"></div>

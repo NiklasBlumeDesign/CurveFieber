@@ -2,30 +2,31 @@ import { areFoes } from './teams.js';
 
 // Icons come from ./textures/<file>_a.png (alpha cutouts). Types without a
 // texture fall back to the drawn circle + symbol.
+// `gives` is the status that a collector or its foes get for so many `seconds`.
 export const POWER_TYPES = [
-  { id: 'speed-self', name: 'Speed', border: '#00e640', kind: 'self', symbol: '>>', icon: './textures/fast_green_a.png' },
-  { id: 'slow-self', name: 'Slow', border: '#00e640', kind: 'self', symbol: '||', icon: './textures/slow_green_a.png' },
-  { id: 'skinny', name: 'Skinny', border: '#00e640', kind: 'self', symbol: '·', icon: './textures/thiner_green_a.png' },
+  { id: 'speed-self', name: 'Speed', border: '#00e640', kind: 'self', gives: 'speedMult', seconds: 1.7, symbol: '>>', icon: './textures/fast_green_a.png' },
+  { id: 'slow-self', name: 'Slow', border: '#00e640', kind: 'self', gives: 'slowMult', seconds: 5, symbol: '||', icon: './textures/slow_green_a.png' },
+  { id: 'skinny', name: 'Skinny', border: '#00e640', kind: 'self', gives: 'slim', seconds: 6, symbol: '·', icon: './textures/thiner_green_a.png' },
   { id: 'erase', name: 'Erase', border: '#00e640', kind: 'self', symbol: 'E', icon: './textures/fresh_canvas_blue_a.png' },
-  { id: 'ghost', name: 'Ghost', border: '#00e640', kind: 'self', symbol: 'G', icon: './textures/invisible_green_a.png' },
-  { id: 'sharp-self', name: 'Sharp Corners', corners: true, border: '#00e640', kind: 'self', symbol: '90', icon: './textures/corner_green_a.png' },
-  { id: 'diagonal-self', name: '45° Corners', corners: true, border: '#00e640', kind: 'self', symbol: '45', icon: './textures/corner45_green_a.png' },
-  { id: 'eraser-self', name: 'Eraser', border: '#00e640', kind: 'self', symbol: '○', icon: './textures/eraser_green_a.png' },
+  { id: 'ghost', name: 'Ghost', border: '#00e640', kind: 'self', gives: 'ghost', seconds: 5, symbol: 'G', icon: './textures/invisible_green_a.png' },
+  { id: 'sharp-self', name: 'Sharp Corners', corners: true, border: '#00e640', kind: 'self', gives: 'sharp', seconds: 5, symbol: '90', icon: './textures/corner_green_a.png' },
+  { id: 'diagonal-self', name: '45° Corners', corners: true, border: '#00e640', kind: 'self', gives: 'diagonal', seconds: 5, symbol: '45', icon: './textures/corner45_green_a.png' },
+  { id: 'eraser-self', name: 'Eraser', border: '#00e640', kind: 'self', gives: 'eraser', seconds: 5, symbol: '○', icon: './textures/eraser_green_a.png' },
   // Force field with linear falloff that repels other players' headings.
-  { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', symbol: '◎', icon: './textures/magnet_green_a.png' },
+  { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', gives: 'magnet', seconds: 3.5, symbol: '◎', icon: './textures/magnet_green_a.png' },
   // The collector's whole line glows and pulls the others in.
-  { id: 'attract-self', name: 'Magnetic Line', border: '#00e640', kind: 'self', symbol: '⊃', icon: './textures/magnetic_line_green_a.png' },
-  { id: 'wall-self', name: 'Wall Pass (Self)', border: '#00e640', kind: 'self', symbol: '↔', icon: './textures/through_wall_green_a.png' },
+  { id: 'attract-self', name: 'Magnetic Line', border: '#00e640', kind: 'self', gives: 'attract', seconds: 6, symbol: '⊃', icon: './textures/magnetic_line_green_a.png' },
+  { id: 'wall-self', name: 'Wall Pass (Self)', border: '#00e640', kind: 'self', gives: 'wallpass', seconds: 5, symbol: '↔', icon: './textures/through_wall_green_a.png' },
   // Back to where the curve was two seconds ago; the line drawn since then vanishes.
   { id: 'time-travel', name: 'Time Travel', border: '#00e640', kind: 'self', symbol: '«', icon: './textures/time_travel_green_a.png' },
-  { id: 'speed-enemies', name: 'Enemy Speed', border: '#ff2a2a', kind: 'enemy', symbol: '>>', icon: './textures/fast_red_a.png' },
-  { id: 'slow-enemies', name: 'Enemy Slow', border: '#ff2a2a', kind: 'enemy', symbol: '||', icon: './textures/slow_red_a.png' },
-  { id: 'fat-enemies', name: 'Fat', border: '#ff2a2a', kind: 'enemy', symbol: 'O', icon: './textures/bigger_red_a.png' },
-  { id: 'reverse-enemies', name: 'Reverse', border: '#ff2a2a', kind: 'enemy', symbol: '<>', icon: './textures/invert_red_a.png' },
-  { id: 'sharp-enemies', name: 'Sharp', corners: true, border: '#ff2a2a', kind: 'enemy', symbol: '90', icon: './textures/corner_red_a.png' },
-  { id: 'diagonal-enemies', name: 'Enemy 45°', corners: true, border: '#ff2a2a', kind: 'enemy', symbol: '45', icon: './textures/corner45_red_a.png' },
+  { id: 'speed-enemies', name: 'Enemy Speed', border: '#ff2a2a', kind: 'enemy', gives: 'speedMult', seconds: 1.7, symbol: '>>', icon: './textures/fast_red_a.png' },
+  { id: 'slow-enemies', name: 'Enemy Slow', border: '#ff2a2a', kind: 'enemy', gives: 'slowMult', seconds: 5, symbol: '||', icon: './textures/slow_red_a.png' },
+  { id: 'fat-enemies', name: 'Fat', border: '#ff2a2a', kind: 'enemy', gives: 'thicknessMult', seconds: 5, symbol: 'O', icon: './textures/bigger_red_a.png' },
+  { id: 'reverse-enemies', name: 'Reverse', border: '#ff2a2a', kind: 'enemy', gives: 'reverse', seconds: 5, symbol: '<>', icon: './textures/invert_red_a.png' },
+  { id: 'sharp-enemies', name: 'Sharp', corners: true, border: '#ff2a2a', kind: 'enemy', gives: 'sharp', seconds: 5, symbol: '90', icon: './textures/corner_red_a.png' },
+  { id: 'diagonal-enemies', name: 'Enemy 45°', corners: true, border: '#ff2a2a', kind: 'enemy', gives: 'diagonal', seconds: 5, symbol: '45', icon: './textures/corner45_red_a.png' },
   // Disables steering for all opponents (go straight only) for a short time.
-  { id: 'no-steer-enemies', name: 'No Steering', border: '#ff2a2a', kind: 'enemy', symbol: '|', icon: './textures/pimmel_red_a.png' },
+  { id: 'no-steer-enemies', name: 'No Steering', border: '#ff2a2a', kind: 'enemy', gives: 'nosteer', seconds: 1.25, symbol: '|', icon: './textures/pimmel_red_a.png' },
   { id: 'spawn-more', name: 'More', border: '#3399ff', kind: 'global', symbol: '+', icon: './textures/more_items_blue_a.png' },
   { id: 'wall-pass', name: 'Wall Pass', border: '#3399ff', kind: 'global', symbol: '↔', icon: './textures/through_wall_blue_a.png' },
   { id: 'switch', name: 'Switch', border: '#3399ff', kind: 'global', symbol: '⇄', icon: './textures/switch_blue_a.png' },
@@ -67,7 +68,6 @@ export class PowerUpSystem {
     const { enabledPowerups, special } = this.game;
     return POWER_TYPES.filter(type => enabledPowerups[type.id] !== false && !(type.roomy && special.cramped) &&
       !(type.corners && special.type?.ice) && // nobody turns on the spot there
-     
       type.id !== special.type?.id); // it is dark in a blackout round already
   }
   spawn(count = 1) {
@@ -127,44 +127,25 @@ export class PowerUpSystem {
       }
     }
   }
-  setTimed(player, key, duration) {
-    player.status[key] = (player.status[key] || 0);
-    const until = this.game.now + duration * 1000;
-    player.status[key] = Math.max(until, player.status[key]);
-  }
-  // 90 and 45 degree corners replace each other: the newest one counts.
-  setCorners(player, key) {
-    delete player.status[key === 'sharp' ? 'diagonal' : 'sharp'];
-    this.setTimed(player, key, 5);
+  setTimed(player, key, seconds) {
+    player.status[key] = Math.max(player.status[key] || 0, this.game.now + seconds * 1000);
   }
   apply(type, collector) {
     const now = this.game.now;
-    if (type.id === 'speed-self') this.setTimed(collector, 'speedMult', 1.7);
-    if (type.id === 'slow-self') this.setTimed(collector, 'slowMult', 5);
-    if (type.id === 'skinny') this.setTimed(collector, 'slim', 6);
+    if (type.gives) {
+      const targets = type.kind === 'self' ? [collector] : this.game.players.filter(p => p.alive && areFoes(p, collector));
+      for (const player of targets) {
+        // 90 and 45 degree corners replace each other: the newest one counts.
+        if (type.corners) delete player.status[type.gives === 'sharp' ? 'diagonal' : 'sharp'];
+        this.setTimed(player, type.gives, type.seconds);
+      }
+    }
     if (type.id === 'erase') this.game.eraseTrails();
-    // Ghost phases through trails and stops drawing; wall-pass only lets the
-    // curve wrap the edges while still drawing its line.
-    if (type.id === 'ghost') this.setTimed(collector, 'ghost', 5);
-    if (type.id === 'wall-self') this.setTimed(collector, 'wallpass', 5);
-    if (type.id === 'eraser-self') this.setTimed(collector, 'eraser', 5);
-    if (type.id === 'attract-self') this.setTimed(collector, 'attract', 6);
-    if (type.id === 'magnet-self') this.setTimed(collector, 'magnet', 3.5);
-    if (type.id === 'sharp-self') this.setCorners(collector, 'sharp');
-    if (type.id === 'diagonal-self') this.setCorners(collector, 'diagonal');
     if (type.id === 'random') {
       // Pick any other enabled power-up at random and apply it immediately.
       const pool = this.enabledTypes().filter(t => t.id !== 'random');
       if (pool.length) this.apply(pool[Math.floor(Math.random() * pool.length)], collector);
     }
-    if (type.id === 'speed-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'speedMult', 1.7));
-    if (type.id === 'slow-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'slowMult', 5));
-    if (type.id === 'fat-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'thicknessMult', 5));
-    if (type.id === 'reverse-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'reverse', 5));
-    if (type.id === 'sharp-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setCorners(p, 'sharp'));
-    if (type.id === 'diagonal-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setCorners(p, 'diagonal'));
-    // Shorter than the other enemy debuffs: straight-line lockdown only.
-    if (type.id === 'no-steer-enemies') this.game.players.forEach(p => areFoes(p, collector) && p.alive && this.setTimed(p, 'nosteer', 1.25));
     if (type.id === 'spawn-more') this.spawn(3 + Math.floor(Math.random() * 2));
     if (type.id === 'wall-pass') this.game.wallPassUntil = now + 6000;
     if (type.id === 'time-travel') this.game.timeTravel(collector);

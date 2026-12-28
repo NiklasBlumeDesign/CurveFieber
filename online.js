@@ -158,7 +158,7 @@ export class Online {
     transport.onEnd = reason => { this.leave(); this.fail(ERRORS[reason] || ERRORS.lost); };
     if (host) $('#online-powerups').appendChild($('#powerup-settings'));
     $('#host-options').classList.toggle('hidden', !host);
-    $('#guest-wait').classList.toggle('hidden', host);
+    $('#guest-view').classList.toggle('hidden', host);
     $('#room-code-label').textContent = this.code;
     this.game.ui.show('online-lobby');
     this.showDevice();

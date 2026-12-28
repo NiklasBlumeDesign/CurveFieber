@@ -66,10 +66,8 @@ export class CollisionWorld {
   // endpoints are moved via warpPoint and the segments' bucket entries are
   // re-indexed at their new positions. Since this mutates stored geometry once,
   // displacement persists indefinitely — pushed lines stay pushed after the
-  // magnet expires or dies. Returns true when anything actually moved.
-  bakeMagnetWarps(now = 0) {
-    if (!this.magnetFields.length) return false;
-    let moved = false;
+  // magnet expires or dies.
+  bakeMagnetWarps(now) {
     for (const f of this.magnetFields) {
       this.markFieldPaint(f);
       // reach: a segment's base may sit outside the field yet paint inside it
@@ -90,7 +88,6 @@ export class CollisionWorld {
         const [bx, by] = this.warpPoint(s.bx, s.by);
         if (!(Math.abs(ax - s.ax) < 0.01 && Math.abs(ay - s.ay) < 0.01 &&
               Math.abs(bx - s.bx) < 0.01 && Math.abs(by - s.by) < 0.01)) {
-          moved = true;
           s.skid = null;
           s.ax = ax; s.ay = ay; s.bx = bx; s.by = by;
           this.rebucketSegment(s); // re-bucket at the NEW coordinates
@@ -107,7 +104,15 @@ export class CollisionWorld {
         }
       }
     }
-    return moved;
+  }
+
+  // Takes a segment out of the buckets it is in.
+  unfile(segment) {
+    for (const key of segment._cells) {
+      const bucket = this.grid.get(key);
+      const i = bucket ? bucket.indexOf(segment) : -1;
+      if (i !== -1) bucket.splice(i, 1);
+    }
   }
 
   // Replace an over-stretched segment with two half-length children at its
@@ -121,12 +126,7 @@ export class CollisionWorld {
   splitOverlongSegment(s) {
     this.changed = true;
     this.segments.delete(s);
-    for (const key of s._cells || []) {
-      const bucket = this.grid.get(key);
-      if (!bucket) continue;
-      const i = bucket.indexOf(s);
-      if (i !== -1) bucket.splice(i, 1);
-    }
+    this.unfile(s);
     const mx = (s.ax + s.bx) / 2;
     const my = (s.ay + s.by) / 2;
     const mk = (ax, ay, bx, by) => {
@@ -148,17 +148,8 @@ export class CollisionWorld {
   // mutated so bucket lookups always match stored (permanently warped) positions.
   rebucketSegment(segment, later = false, silent = false) {
     this.changed = true;
-    for (const key of segment._cells || []) {
-      const bucket = this.grid.get(key);
-      if (!bucket) continue;
-      let i = bucket.indexOf(segment);
-      while (i !== -1) {
-        bucket.splice(i, 1);
-        i = bucket.indexOf(segment); // same segment can share a cell twice? no — dedupe defensively
-      }
-    }
-    segment._cells = [];
-    this.addSegment(segment, segment.owner);
+    this.unfile(segment);
+    this.addSegment(segment);
     if (this.onChange && !silent) this.onChange(segment, null, later);
   }
 
@@ -185,12 +176,10 @@ export class CollisionWorld {
   // Re-stamp every segment's birth time so each owner gets a fresh immunity
   // window (used when play begins after the "Press Space to start" freeze).
   refreshImmunity(now) {
-    for (const bucket of this.grid.values()) {
-      for (const segment of bucket) segment.born = now;
-    }
+    for (const segment of this.segments) segment.born = now;
   }
 
-  addSegment(segment, ownerId) {
+  addSegment(segment) {
     const minX = Math.min(segment.ax, segment.bx);
     const maxX = Math.max(segment.ax, segment.bx);
     const minY = Math.min(segment.ay, segment.by);
@@ -199,7 +188,7 @@ export class CollisionWorld {
     const c1 = Math.floor(maxX / this.cellSize);
     const r0 = Math.floor(minY / this.cellSize);
     const r1 = Math.floor(maxY / this.cellSize);
-    if (!segment._cells) segment._cells = [];
+    segment._cells = [];
     this.segments.add(segment);
     this.added.push(segment);
     if (this.added.length > 5000) { // nobody is looking
@@ -256,7 +245,7 @@ export class CollisionWorld {
   }
 
   // Eraser power-up: delete every segment whose line passes within `radius` of
-  // (x, y), returning removed segments so the caller can clear their pixels.
+  // (x, y), and returns them.
   removeNear(x, y, radius) {
     const reach = Math.ceil((radius + 8) / this.cellSize);
     const cx = Math.floor(x / this.cellSize);
@@ -363,8 +352,7 @@ export class CollisionWorld {
     return result;
   }
 
-  collides(player, x, y, radius, now = Infinity, ignore = null, immuneAll = false) {
-    if (immuneAll) return false;
+  collides(player, x, y, radius, now = Infinity, ignore = null) {
     // Segments are stored at their true (already warped) positions and re-bucketed
     // whenever geometry mutates. The thickest line reaches 9 px from its middle.
     const reach = radius + 9;

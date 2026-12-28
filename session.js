@@ -11,10 +11,13 @@ import { TrailSender, TrailReceiver } from './trail-sync.js';
 
 const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal', 'rewind', 'attract', 'held'];
 const COUNTDOWN = 3000;
-const MAX_PREDICTION = 500;
+const MAX_PREDICTION = 1500;  // the own curve must not stop while messages are held up on a long way
 const MAX_COASTING = 250;     // how long other curves drive on without news
 const STEP = 1000 / 120;
 const GLIDE = 110;            // ms in which most of a correction is made up
+const OWN_GLIDE = 220;        // gentler for the own curve,
+const OWN_PULL = .7;          // and never faster than this share of its speed: it must not move backwards
+const MAX_WAIT = 400;         // ms that steering waits at most, so that late messages still count
 export const MAX_PLAYERS = 6;
 
 const number = value => (Number.isFinite(value) ? value : 0);
@@ -169,7 +172,7 @@ export class HostSession extends DeviceSession {
   // The guest sees its own curve change speed by as much, so it must stay unnoticed.
   guestTime(guest) {
     const now = this.game.simNow - this.game.skew;
-    const target = now - guest.offset - Math.max(15, Math.min(140, guest.late + 8));
+    const target = now - guest.offset - Math.max(15, Math.min(MAX_WAIT, guest.late + 8));
     const gone = now - (guest.timeAt ?? now);
     guest.timeAt = now;
     const next = (guest.time ?? target) + gone;
@@ -263,7 +266,7 @@ export class HostSession extends DeviceSession {
     }
     const sub = game.mode === 'roundover-message' ? 'Tap for next round' : '';
     if (game.roundMessage.dataset.sub !== sub) game.roundMessage.dataset.sub = sub;
-    if (game.paused) for (const guest of this.guests) if (guest.offset !== null) this.guestTime(guest);
+    if (game.paused || this.goAt !== Infinity) for (const guest of this.guests) if (guest.offset !== null) this.guestTime(guest);
     const now = performance.now(); // not the game's clock, which can run faster or stand still
     if (now - this.lastPublish >= 32) {
       this.lastPublish = now;
@@ -289,7 +292,8 @@ export class HostSession extends DeviceSession {
       nx: (lobby ? game.matchSong() : game.upcoming || game.music.song).id, // needed soon
       mu: this.songBegan === null ? null : Math.round(this.songBegan) // null: not yet
     };
-    if (!lobby) this.addMatchState(message);
+    if (lobby) message.pw = POWER_TYPES.map(type => (game.ui.enabledPowerups[type.id] ? 1 : 0)).join('');
+    else this.addMatchState(message);
     this.transport.publish(message);
   }
 
@@ -315,6 +319,7 @@ export class HostSession extends DeviceSession {
     const text = game.roundMessage.textContent;
     Object.assign(message, {
       go: running ? 1 : 0,
+      gi: this.goAt === Infinity ? 0 : Math.max(1, Math.round(this.goAt - game.simNow)), // ms until the round begins
       pa: game.paused ? 1 : 0,
       h: Math.round(game.simNow - game.skew), // the moment this describes
       ff: Math.round(game.forward * 10) / 10,
@@ -352,7 +357,16 @@ export class HostSession extends DeviceSession {
     const until = guest?.time != null ? Math.round(guest.time) : 0;
     // Trail gaps: time until the next one starts, or minus the distance left in this one.
     const gap = player.gapRemaining > 0 ? -Math.ceil(player.gapRemaining * 10) : Math.round((player.gapTimer ?? 9) * 1000);
-    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap, Math.round(player.drift * 1000), Math.round(player.slip * 1000)];
+    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap, Math.round(player.drift * 1000), Math.round(player.slip * 1000),
+      ...(guest ? this.endings(player) : [])];
+  }
+
+  // Which effects end soon, as pairs of flag and ms: the guest is already past that moment.
+  endings(player) {
+    return FLAGS.flatMap((name, i) => {
+      const left = player.status[name] - this.game.simNow;
+      return left > 0 && left < MAX_PREDICTION ? [i, Math.round(left)] : [];
+    });
   }
 
   close() {
@@ -415,6 +429,7 @@ export class ClientSession extends DeviceSession {
         this.game.ui.show('online-lobby');
       }
       this.state = null;
+      this.game.ui.showPowerups(String(data.pw ?? ''));
       this.onRoster?.();
       return;
     }
@@ -522,7 +537,7 @@ export class ClientSession extends DeviceSession {
 
   applyExtras(data) {
     const { game } = this;
-    game.powerups.items = (Array.isArray(data.it) ? data.it : [])
+    game.powerups.items = data.items = (Array.isArray(data.it) ? data.it : [])
       .filter(item => POWER_TYPES[item?.[0]])
       .map(item => ({ type: POWER_TYPES[item[0]], x: number(item[1]), y: number(item[2]) }));
     const po = Array.isArray(data.po) ? data.po.map(number) : null;
@@ -560,28 +575,33 @@ export class ClientSession extends DeviceSession {
     const { game } = this;
     const el = game.roundMessage;
     const silent = performance.now() - this.lastHeard > 2000;
-    const ms = this.state.ms;
+    const ms = this.countdown() || this.state.ms;
     const key = silent ? 'silent' : JSON.stringify(ms) + this.own.length;
     if (key === this.messageKey) return;
     this.messageKey = key;
     el.dataset.sub = '';
     if (silent) {
-      el.textContent = 'Waiting for the host…';
-      el.style.color = '#fff';
-      el.style.textShadow = '2px 2px 3px #000';
+      game.say('Waiting for the host…');
     } else if (Array.isArray(ms)) {
       if (ms[2]) {
         game.showWinBanner(String(ms[0]), String(ms[1]));
         el.dataset.sub = 'The host continues';
       } else {
-        el.textContent = String(ms[0]);
-        el.style.color = String(ms[1]);
-        el.style.textShadow = '2px 2px 3px #000';
+        game.say(String(ms[0]), String(ms[1]));
       }
     } else {
       el.textContent = '';
     }
     if (!this.own.length && !silent) el.dataset.sub = 'You join in the next match';
+  }
+
+  // Whoever steers here starts ahead of the host's news, so the numbers run ahead as well.
+  countdown() {
+    const { gi, ps } = this.state;
+    const own = gi && this.own.find(player => player.alive);
+    if (!own) return null;
+    const left = number(ps[own.id][5]) + gi - this.lastFrame;
+    return [left > 0 ? String(Math.ceil(left / 1000)) : '', '#fff', 0];
   }
 
   bitsAt(time) {
@@ -612,7 +632,7 @@ export class ClientSession extends DeviceSession {
     }
     if (now - this.lastPublish > 45) this.publish();
 
-    const decay = Math.exp(-Math.min(100, now - (this.lastFrame ?? now)) / GLIDE);
+    const passed = Math.min(100, now - (this.lastFrame ?? now));
     this.lastFrame = now;
     for (const piece of this.trails.slide(now, game.holes.list.length > 0)) this.paint(piece);
     this.live = [];
@@ -626,11 +646,15 @@ export class ClientSession extends DeviceSession {
         this.predict(player, this.state, i, now, this.stateAt);
         player.shift.x += before.x - player.x;
         player.shift.y += before.y - player.y;
-        if (Math.hypot(player.shift.x, player.shift.y) > 45) player.shift = { x: 0, y: 0 };
+        if (Math.hypot(player.shift.x, player.shift.y) > (this.own.includes(player) ? 150 : 45)) player.shift = { x: 0, y: 0 };
       }
       const path = this.predict(player, this.state, i, now, this.stateAt);
-      player.shift.x *= decay;
-      player.shift.y *= decay;
+      const own = this.own.includes(player);
+      const off = Math.hypot(player.shift.x, player.shift.y);
+      let left = Math.exp(-passed / (own ? OWN_GLIDE : GLIDE));
+      if (own && off) left = Math.max(left, 1 - player.speed() * OWN_PULL * passed / 1000 / off);
+      player.shift.x *= left;
+      player.shift.y *= left;
       player.x += player.shift.x;
       player.y += player.shift.y;
       // Spread the correction along the path: no kink where it meets the trail.
@@ -652,7 +676,7 @@ export class ClientSession extends DeviceSession {
   // the path travelled since that report. `draws` marks the points that a line
   // leads to: gaps start and end here exactly when they do for the host.
   predict(player, state, index, now, receivedAt) {
-    const [x, y, angle, flags, bits, until, gap, drift, slip] = state.ps[index].map(number);
+    const [x, y, angle, flags, bits, until, gap, drift, slip, ...endings] = state.ps[index].map(number);
     player.x = x / 10;
     player.y = y / 10;
     player.angle = angle / 1000;
@@ -665,9 +689,10 @@ export class ClientSession extends DeviceSession {
     let gapTimer = Math.max(0, gap);
     let gapRemaining = Math.max(0, -gap) / 10;
     const path = [{ x: player.x, y: player.y, draws: false }];
-    if (!state.go || !player.alive || player.has('rewind') || player.has('held')) return path;
+    if (!(state.go || state.gi) || !player.alive || player.has('rewind') || player.has('held')) return path;
     const own = this.own.includes(player) && until > 0;
-    const from = own ? until : receivedAt;
+    const from = (own ? until : receivedAt) + number(state.gi);
+    if (state.gi && now <= from) return path; // still counting down
     const ahead = Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from) * (own ? 1 : this.game.forward);
     // The newest message may describe a moment just after this picture's.
     if (ahead < 0) {
@@ -676,10 +701,16 @@ export class ClientSession extends DeviceSession {
       player.y += Math.sin(player.angle) * back;
       return path;
     }
-    const wallPass = player.has('ghost') || player.has('wallpass') || state.wp;
     for (let begun = 0; begun < ahead; begun += STEP) {
       const step = Math.min(STEP, ahead - begun); // the last one is shorter, or curves would move in jerks
       const elapsed = begun + step;
+      for (let i = 0; i < endings.length; i += 2) if (begun >= endings[i + 1]) delete player.status[FLAGS[endings[i]]];
+      // What it will have picked up by then already works, or it would jump once the host says so.
+      const item = own && state.items?.find(({ type, x, y }) => type.gives && type.kind === 'self' && Math.hypot(player.x - x, player.y - y) < player.thickness() / 2 + 25);
+      if (item) {
+        if (item.type.corners) delete player.status.sharp, delete player.status.diagonal;
+        player.status[item.type.gives] = 1;
+      }
       const steer = own ? this.bitsAt(from + elapsed) >> 2 * player.seat : bits & 3;
       let left = !!(steer & 1);
       let right = !!(steer & 2);
@@ -696,7 +727,7 @@ export class ClientSession extends DeviceSession {
       } else {
         player.turn(((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * step / 1000, step / 1000);
       }
-      if (drift) player.angle += drift / 1000 * step / 1000;
+      if (drift && begun < MAX_COASTING) player.angle += drift / 1000 * step / 1000;
       const distance = player.speed() * step / 1000;
       let nx = player.x + Math.cos(player.angle) * distance;
       let ny = player.y + Math.sin(player.angle) * distance;
@@ -707,7 +738,7 @@ export class ClientSession extends DeviceSession {
         path.push({ ...exit, draws: false });
         continue;
       }
-      if (wallPass) {
+      if (player.has('ghost') || player.has('wallpass') || state.wp) {
         nx = this.game.wrap(nx);
         ny = this.game.wrap(ny);
       } else if (!this.game.pointInsideArena(nx, ny, player.thickness() / 2)) {
@@ -747,33 +778,9 @@ export class ClientSession extends DeviceSession {
     ctx.stroke();
   }
 
-  rebuildTrailCanvas() {
+  redrawTrails() {
     const { game } = this;
-    const ctx = game.trailCtx;
-    ctx.save();
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, game.trailCanvas.width, game.trailCanvas.height);
-    ctx.restore();
-    // One path per color and width keeps this fast with thousands of pieces.
-    const groups = new Map();
-    for (const piece of this.trails.pieces.values()) {
-      if (piece.skid) continue; // drawn with the heads
-      const key = `${piece.color}/${piece.radius}`;
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(piece);
-    }
-    ctx.lineCap = 'round';
-    for (const pieces of groups.values()) {
-      ctx.strokeStyle = game.players[pieces[0].color]?.color || '#ffffff';
-      ctx.lineWidth = pieces[0].radius * 2;
-      ctx.beginPath();
-      for (const piece of pieces) {
-        ctx.moveTo(piece.ax, piece.ay);
-        ctx.lineTo(piece.bx, piece.by);
-      }
-      ctx.stroke();
-    }
-    game.trailCanvasDirty = false;
+    game.strokeSegments(this.trails.pieces.values(), game.trailCtx, piece => game.players[piece.color]?.color);
     this.repaint = false;
     this.lastRepaint = performance.now();
   }
