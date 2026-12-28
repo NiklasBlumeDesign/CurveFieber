@@ -14,6 +14,7 @@ const SIM_STEP = .05;
 const HOLDS = [.15, .2, .3, .4, .5, .6, .8, 1]; // seconds per steering decision, nearest first
 const HORIZON = HOLDS.reduce((a, b) => a + b, 0);
 const WIDTH = 12;               // routes kept after each decision
+const TO_LAND = 220;            // what a second of way to the next island costs in a flood
 const FINALISTS = 6;            // routes whose territory is worked out, the costly part
 
 // How much each power-up is worth collecting.
@@ -217,6 +218,8 @@ export class BotBrain {
     self.throughTrails = Math.max(self.throughTrails, left('ghost') - .05);
     // While someone's line is magnetic, keep well away from lines.
     self.lured = game.players.some(p => areFoes(p, player) && p.alive && p.has('attract'));
+    const { flood } = game.special;
+    self.flood = flood.active && flood.wave ? flood : null;
     this.lookAround(self);
     self.holes = game.holes.list.filter(hole => self.sees(hole.x, hole.y));
     self.gripped = self.holes.length > 0 && game.holes.grips(player);
@@ -227,7 +230,7 @@ export class BotBrain {
     const items = this.wantedItems(player, traits.powerups ?? .5).filter(item => self.sees(item.x, item.y));
 
     const start = {
-      x: player.x, y: player.y, angle: player.angle, slip: player.slip, t: 0, turns: [], holds: [], path: [],
+      x: player.x, y: player.y, angle: player.angle, slip: player.slip, air: game.special.flood.airOf(player), sea: 0, t: 0, turns: [], holds: [], path: [],
       clear: 0, steps: 0, item: 0, taken: null, tight: 0, safeUntil: (player.switchImmuneUntil - now) / 1000
     };
     const carried = this.continuePlan(state, start, self, enemies, items);
@@ -330,7 +333,7 @@ export class BotBrain {
     const { game } = this;
     const { ice } = self.player;
     const child = {
-      x: route.x, y: route.y, angle: route.angle, slip: route.slip, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
+      x: route.x, y: route.y, angle: route.angle, slip: route.slip, air: route.air, sea: 0, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
       path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, safeUntil: route.safeUntil, dead: false
     };
     if (turn && self.sharp > route.t && self.noSteer <= route.t) child[ice ? 'slip' : 'angle'] += turn * self.corner;
@@ -401,6 +404,13 @@ export class BotBrain {
         }
         if (distance < 70) child.tight += (70 - distance) / 35 / (1 + t);
       }
+      if (self.flood) {
+        child.air = self.flood.breathe(child.air, x, y, self.now + t * 1000, SIM_STEP);
+        if (child.air < .08) {
+          child.dead = true;
+          return child;
+        }
+      }
       child.x = x;
       child.y = y;
       child.path.push({ x, y, t });
@@ -416,6 +426,7 @@ export class BotBrain {
         }
       }
     }
+    if (self.flood) child.sea = self.flood.wayToLand(child.x, child.y, self.now + child.t * 1000);
     return child;
   }
 
@@ -433,7 +444,7 @@ export class BotBrain {
   }
 
   preference(route, state) {
-    let score = route.clear / Math.max(1, route.steps) * 6 - route.tight * 9;
+    let score = route.clear / Math.max(1, route.steps) * 6 - route.tight * 9 - route.sea * TO_LAND;
     // Stay with the current decision unless something better comes up: no wobbling.
     if (state.plan && this.actionAt(state.plan, state.time) === route.turns[0]) score += 14;
     let changes = 0;

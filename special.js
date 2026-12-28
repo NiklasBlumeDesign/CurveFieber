@@ -1,3 +1,4 @@
+import { Flood } from './flood.js';
 import { isTouchDevice } from './touch.js';
 
 // Special rounds: now and then a round is a little different, for everyone alike.
@@ -7,13 +8,15 @@ import { isTouchDevice } from './touch.js';
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
 //   ice:      how fast a sliding curve is pulled round, in radians per second
+//   flood:    the water rises again and again, see flood.js
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
 const LIGHT = 200;
 export const SPECIAL_ROUNDS = [
   { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: LIGHT },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
   { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) },
-  { id: 'ice', name: 'BLACK ICE', label: 'Black Ice', hint: 'You drift through every turn!', icon: './textures/round_ice_a.png', ice: 2.6 }
+  { id: 'ice', name: 'BLACK ICE', label: 'Black Ice', hint: 'You drift through every turn!', icon: './textures/round_ice_a.png', ice: 2.6 },
+  { id: 'flood', name: 'FLOOD', label: 'Flood', hint: 'Get to an island before the water comes!', icon: './textures/round_flood_a.png', flood: true }
 ];
 
 // What power-ups do to the whole arena, in any round. The host starts them with
@@ -91,6 +94,7 @@ function earthquake(t, seed) {
 export class SpecialRounds {
   constructor(game) {
     this.game = game;
+    this.flood = new Flood(game);
     this.banner = document.querySelector('#round-name');
     this.reset();
   }
@@ -117,6 +121,7 @@ export class SpecialRounds {
     this.type = null;
     this.phase = 'soon';
     this.effects = [];
+    this.flood.reset();
     this.angle = 0;
     this.moveWalls(0);
     const { ui } = this.game;
@@ -182,6 +187,7 @@ export class SpecialRounds {
       this.startedAt = game.startAt;
     }
     this.announce(this.phase === 'soon' ? this.type : null);
+    this.flood.frame();
 
     const since = at => (game.now - at) / 1000;
     const on = this.phase === 'on';
@@ -262,6 +268,7 @@ export class SpecialRounds {
 
   // A round on ice has a frosty floor, faint enough for the lines to stand out.
   drawFloor(ctx) {
+    this.flood.draw(ctx);
     if (!this.type?.ice) return;
     this.floor ||= this.paintIce();
     ctx.drawImage(this.floor, 0, 0, this.game.width, this.game.height);
@@ -332,6 +339,7 @@ export class SpecialRounds {
     // A hint of the walls, to know where one is.
     ctx.globalAlpha *= .3;
     game.strokeWalls(ctx);
+    this.flood.strokeIslands(ctx);
     ctx.restore();
   }
 

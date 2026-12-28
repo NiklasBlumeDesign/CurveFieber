@@ -329,6 +329,7 @@ export class HostSession extends DeviceSession {
       ef: game.effects.filter(effect => game.now - effect.at < 500)
         .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at), effect.size]).slice(-6),
       sp: game.special.state(),
+      fl: game.special.flood.state(),
       sc: game.players.map(p => p.score),
       fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win, game.sfxCount.beep, game.sfxCount.boom, game.sfxCount.hole, game.sfxCount.burst],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
@@ -532,6 +533,7 @@ export class ClientSession extends DeviceSession {
     game.holes.apply(data.bh);
     game.forward = Math.max(1, Math.min(5, number(data.ff)));
     game.special.apply(data.sp, this.stateAt);
+    game.special.flood.apply(data.fl, this.stateAt);
     game.result = Array.isArray(data.wn) ? data.wn : null;
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     ['pickup', 'crash', 'win', 'beep', 'boom', 'hole', 'burst'].forEach((name, i) => {

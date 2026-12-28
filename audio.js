@@ -133,6 +133,34 @@ export class AudioManager {
     noise.start(start);
     noise.stop(start + 7);
   }
+  // The water is coming: two tones, twice.
+  alarm() { [0, .32].forEach(delay => { this.tone(620, .16, 'triangle', .07, delay); this.tone(830, .2, 'triangle', .07, delay + .14); }); }
+  // Water that rushes in, stays for a while and runs off.
+  water(duration) {
+    this.ensure();
+    const { ctx } = this;
+    const start = ctx.currentTime;
+    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) samples[i] = Math.random() * 2 - 1;
+    const noise = ctx.createBufferSource();
+    noise.buffer = buffer;
+    noise.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(300, start);
+    filter.frequency.exponentialRampToValueAtTime(1700, start + .8);
+    filter.frequency.exponentialRampToValueAtTime(500, start + 2);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(.0001, start);
+    gain.gain.exponentialRampToValueAtTime(.14, start + .7);
+    gain.gain.exponentialRampToValueAtTime(.035, start + 2);
+    gain.gain.setValueAtTime(.035, start + duration - .8);
+    gain.gain.exponentialRampToValueAtTime(.0001, start + duration);
+    noise.connect(filter).connect(gain).connect(this.out);
+    noise.start(start);
+    noise.stop(start + duration);
+  }
   endHole() { this.rushing?.gain.setTargetAtTime(0, this.ctx.currentTime, .1); }
   // It collapses and throws everyone away.
   burst() { this.tone(140, .5, 'triangle', .16); this.tone(520, .25, 'sine', .06); this.tone(1040, .35, 'sine', .035, .06); }

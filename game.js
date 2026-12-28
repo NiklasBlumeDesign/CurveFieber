@@ -386,6 +386,7 @@ class Game {
     this.switchPauseUntil = this.now + 1000;
     for (const bomb of this.bombs) bomb.at += 1000; // nobody can flee during the pause
     this.holes.delay(1000);
+    this.special.flood.delay(1000);
     this.roundMessage.textContent = 'SWITCH!';
     this.roundMessage.style.color = '#66aaff';
 
@@ -604,6 +605,7 @@ class Game {
     }
     this.pullToMagneticLines(dt);
     this.holes.pull(dt);
+    this.special.flood.update(dt);
 
     // Eraser: everything inside the white circle around an active eraser's head
     // is removed from collision immediately (the picture follows once per frame in
@@ -1519,6 +1521,7 @@ class Game {
       }
       this.ctx.restore();
     }
+    this.special.flood.drawBreath(this.ctx);
     this.special.drawDarkness(this.ctx);
     this.drawForward(this.ctx);
   }

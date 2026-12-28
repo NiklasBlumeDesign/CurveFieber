@@ -27,6 +27,7 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `winner.js` | the end of a match: winner, how well they did, confetti |
 | `glow.js` | the glow around magnetic lines |
 | `bot.js` | route planning of the bots |
+| `flood.js` | the special round with rising water and islands |
 | `spawn.js` | where everyone starts |
 | `fullscreen.js` | full screen on phones |
 | `touch.js` | on-screen steering |
