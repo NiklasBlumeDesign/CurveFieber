@@ -3,14 +3,14 @@
 // dragged under, unless they tear loose by steering left and right in turn, fast enough.
 // The host moves the tentacles; guests learn about them with `state()`.
 
-const FIRST = 3500;       // ms into the round until the first shadow
-const PAUSE = 5200;       // ms from one attack to the next, less every time
-const FASTER = 350;
-const SHORTEST = 3200;
-const MOST = 3;           // tentacles in one attack
+const FIRST = 5000;       // ms into the round until the first shadow
+const PAUSE = 12000;      // ms from one attack to the next, less every time
+const FASTER = 500;
+const SHORTEST = 9000;
+const MOST = 2;           // tentacles in one attack
 const SHADOW = 1700;      // ms a shadow is seen before the tentacle comes up
 const EMERGE = 350;       // ms until it is fully out and can grab
-const STAY = 5500;        // ms it hunts
+const STAY = 4500;        // ms it hunts
 const LEAVE = 500;        // ms it takes to go down again
 const REACH = 205;        // px from where it comes up
 const CREEP = 70;         // px per second, most of the time
@@ -59,7 +59,7 @@ export class Kraken {
   attack() {
     const { game } = this;
     const alive = game.players.filter(player => player.alive);
-    const number = Math.min(MOST, Math.ceil(alive.length / 2) + (this.count > 2 ? 1 : 0));
+    const number = Math.min(MOST, Math.ceil(alive.length / 2));
     const lo = game.wallInner + 45;
     const inside = value => Math.max(lo, Math.min(game.width - lo, value));
     const targets = [...alive].sort(() => Math.random() - .5);
