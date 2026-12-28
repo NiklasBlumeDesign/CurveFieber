@@ -95,9 +95,9 @@ export class BotBrain {
     if (now - this.mapAt < 45 && now >= this.mapAt) return;
     this.mapAt = now;
     const { world } = this.game;
-    // While a black hole moves all lines, looking at all of them every time would be too
+    // While a black hole moves all lines, or some slide on ice, looking at all of them every time would be too
     // much work. They hardly get anywhere in between.
-    if (world.changed && (!this.game.holes.list.length || now - this.allAt > 150 || now < this.allAt)) {
+    if (world.changed && (!(this.game.holes.list.length || this.game.sliding.lines.length) || now - this.allAt > 150 || now < this.allAt)) {
       this.allAt = now;
       this.seeds.fill(999);
       for (const bucket of world.grid.values()) this.sow(bucket);
@@ -343,7 +343,7 @@ export class BotBrain {
       x: route.x, y: route.y, angle: route.angle, slip: route.slip, air: route.air, sea: 0, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
       path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, safeUntil: route.safeUntil, dead: false
     };
-    if (turn && self.sharp > route.t && self.noSteer <= route.t) child[ice ? 'slip' : 'angle'] += turn * self.corner;
+    if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * self.corner;
     const immune = game.world.immuneMs / 1000;
     const bendRate = self.player.baseTurn * Math.sqrt(self.player.pace) * SIM_STEP / 2;
     // The longest way between two points of a path, or 0 when it can jump.
@@ -354,7 +354,7 @@ export class BotBrain {
       const t = child.t += SIM_STEP;
       const speed = this.speedAt(self, t);
       // Half of the turn before and half after moving follows the real arc closely.
-      const bend = self.sharp <= t && self.noSteer <= t ? turn * bendRate * (self.fast > t ? 1.2 : 1) : 0;
+      const bend = self.sharp <= t && self.noSteer <= t ? turn * bendRate * (self.fast > t && !ice ? 1.2 : 1) : 0;
       if (ice) slide(child, bend, SIM_STEP / 2, ice);
       else child.angle += bend;
       if (self.gripped) for (const hole of self.holes) child.angle += game.holes.turn(hole, child.x, child.y, child.angle, self.now + t * 1000) * bendRate * 2;

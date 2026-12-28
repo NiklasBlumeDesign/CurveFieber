@@ -91,6 +91,7 @@ export class CollisionWorld {
         if (!(Math.abs(ax - s.ax) < 0.01 && Math.abs(ay - s.ay) < 0.01 &&
               Math.abs(bx - s.bx) < 0.01 && Math.abs(by - s.by) < 0.01)) {
           moved = true;
+          s.skid = null;
           s.ax = ax; s.ay = ay; s.bx = bx; s.by = by;
           this.rebucketSegment(s); // re-bucket at the NEW coordinates
         }
@@ -145,7 +146,7 @@ export class CollisionWorld {
   // Re-index a segment: drop it from the buckets recorded in its _cells membership
   // list, then re-add at its CURRENT coordinates. Called after endpoints are
   // mutated so bucket lookups always match stored (permanently warped) positions.
-  rebucketSegment(segment, later = false) {
+  rebucketSegment(segment, later = false, silent = false) {
     this.changed = true;
     for (const key of segment._cells || []) {
       const bucket = this.grid.get(key);
@@ -158,7 +159,16 @@ export class CollisionWorld {
     }
     segment._cells = [];
     this.addSegment(segment, segment.owner);
-    if (this.onChange) this.onChange(segment, null, later);
+    if (this.onChange && !silent) this.onChange(segment, null, later);
+  }
+
+  // A line that slides on ice has moved. Guests know that by themselves.
+  follow(segment) {
+    const size = this.cellSize;
+    const place = [segment.ax, segment.ay, segment.bx, segment.by].map(value => Math.floor(value / size)).join();
+    if (place === segment.place) return;
+    segment.place = place;
+    this.rebucketSegment(segment, false, true);
   }
 
   clear() {
@@ -232,6 +242,7 @@ export class CollisionWorld {
       const by = s.by + dy * share;
       const stays = Math.floor(ax / size) === Math.floor(s.ax / size) && Math.floor(ay / size) === Math.floor(s.ay / size) &&
         Math.floor(bx / size) === Math.floor(s.bx / size) && Math.floor(by / size) === Math.floor(s.by / size);
+      s.skid = null;
       s.ax = ax;
       s.ay = ay;
       s.bx = bx;

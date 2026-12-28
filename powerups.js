@@ -8,8 +8,8 @@ export const POWER_TYPES = [
   { id: 'skinny', name: 'Skinny', border: '#00e640', kind: 'self', symbol: '·', icon: './textures/thiner_green_a.png' },
   { id: 'erase', name: 'Erase', border: '#00e640', kind: 'self', symbol: 'E', icon: './textures/fresh_canvas_blue_a.png' },
   { id: 'ghost', name: 'Ghost', border: '#00e640', kind: 'self', symbol: 'G', icon: './textures/invisible_green_a.png' },
-  { id: 'sharp-self', name: 'Sharp Corners', border: '#00e640', kind: 'self', symbol: '90', icon: './textures/corner_green_a.png' },
-  { id: 'diagonal-self', name: '45° Corners', border: '#00e640', kind: 'self', symbol: '45', icon: './textures/corner45_green_a.png' },
+  { id: 'sharp-self', name: 'Sharp Corners', corners: true, border: '#00e640', kind: 'self', symbol: '90', icon: './textures/corner_green_a.png' },
+  { id: 'diagonal-self', name: '45° Corners', corners: true, border: '#00e640', kind: 'self', symbol: '45', icon: './textures/corner45_green_a.png' },
   { id: 'eraser-self', name: 'Eraser', border: '#00e640', kind: 'self', symbol: '○', icon: './textures/eraser_green_a.png' },
   // Force field with linear falloff that repels other players' headings.
   { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', symbol: '◎', icon: './textures/magnet_green_a.png' },
@@ -22,8 +22,8 @@ export const POWER_TYPES = [
   { id: 'slow-enemies', name: 'Enemy Slow', border: '#ff2a2a', kind: 'enemy', symbol: '||', icon: './textures/slow_red_a.png' },
   { id: 'fat-enemies', name: 'Fat', border: '#ff2a2a', kind: 'enemy', symbol: 'O', icon: './textures/bigger_red_a.png' },
   { id: 'reverse-enemies', name: 'Reverse', border: '#ff2a2a', kind: 'enemy', symbol: '<>', icon: './textures/invert_red_a.png' },
-  { id: 'sharp-enemies', name: 'Sharp', border: '#ff2a2a', kind: 'enemy', symbol: '90', icon: './textures/corner_red_a.png' },
-  { id: 'diagonal-enemies', name: 'Enemy 45°', border: '#ff2a2a', kind: 'enemy', symbol: '45', icon: './textures/corner45_red_a.png' },
+  { id: 'sharp-enemies', name: 'Sharp', corners: true, border: '#ff2a2a', kind: 'enemy', symbol: '90', icon: './textures/corner_red_a.png' },
+  { id: 'diagonal-enemies', name: 'Enemy 45°', corners: true, border: '#ff2a2a', kind: 'enemy', symbol: '45', icon: './textures/corner45_red_a.png' },
   // Disables steering for all opponents (go straight only) for a short time.
   { id: 'no-steer-enemies', name: 'No Steering', border: '#ff2a2a', kind: 'enemy', symbol: '|', icon: './textures/pimmel_red_a.png' },
   { id: 'spawn-more', name: 'More', border: '#3399ff', kind: 'global', symbol: '+', icon: './textures/more_items_blue_a.png' },
@@ -66,6 +66,8 @@ export class PowerUpSystem {
   enabledTypes() {
     const { enabledPowerups, special } = this.game;
     return POWER_TYPES.filter(type => enabledPowerups[type.id] !== false && !(type.roomy && special.cramped) &&
+      !(type.corners && special.type?.ice) && // nobody turns on the spot there
+     
       type.id !== special.type?.id); // it is dark in a blackout round already
   }
   spawn(count = 1) {

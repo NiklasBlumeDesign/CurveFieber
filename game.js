@@ -10,6 +10,7 @@ import { TouchControls, isTouchDevice } from './touch.js';
 import { Online } from './online.js';
 import { SpecialRounds } from './special.js';
 import { HOLD, result, WinnerShow } from './winner.js';
+import { SlidingLines, skidOf } from './ice.js';
 import { setUpFullscreen } from './fullscreen.js';
 import { startPlaces } from './spawn.js';
 import { BlackHoles } from './blackhole.js';
@@ -91,6 +92,7 @@ class Game {
     this.bombs = [];          // { x, y, at }: `at` is when it goes off
     this.effects = [];
     this.sfxCount = { pickup: 0, crash: 0, win: 0, beep: 0, boom: 0, hole: 0, burst: 0 };
+    this.sliding = new SlidingLines(this);
     this.special = new SpecialRounds(this);
     this.winnerShow = new WinnerShow();
     this.result = null;       // of the match, once it is won
@@ -347,6 +349,7 @@ class Game {
   eraseTrails() {
     this.world.clear();
     this.undrawn = [];
+    this.sliding.clear();
     this.net?.trailsCleared();
     this.trailCanvasDirty = false;
     this.trailCtx.save();
@@ -497,6 +500,7 @@ class Game {
     this.net?.frame(timestamp);
     this.followPlaylist();
     this.special.frame();
+    if (this.mode !== 'client') this.sliding.move(this.now);
     this.showResult(timestamp);
     this.render();
     requestAnimationFrame(time => this.loop(time));
@@ -510,21 +514,6 @@ class Game {
     if (!humans.length || humans.some(player => player.alive)) return 1;
     const bots = this.players.filter(player => player.alive).length;
     return (bots < 3 ? 3.5 : bots === 3 ? 3 : 2.2) * (this.frameTime > 24 ? .7 : 1);
-  }
-
-  // On ice the head is longer and shows where the curve points while it slides.
-  drawSled(ctx, player, size) {
-    const x = Math.cos(player.angle + player.slip) * size;
-    const y = Math.sin(player.angle + player.slip) * size;
-    ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineWidth = size * 1.7;
-    ctx.strokeStyle = ctx.fillStyle;
-    ctx.beginPath();
-    ctx.moveTo(player.x - x * .6, player.y - y * .6);
-    ctx.lineTo(player.x + x * 2.2, player.y + y * 2.2);
-    ctx.stroke();
-    ctx.restore();
   }
 
   // The fast-forward sign in the top corner.
@@ -785,9 +774,8 @@ class Game {
 
     const corner = player.cornerAngle();
     if (corner && !player.has('nosteer')) {
-      if (left && !player.lastSharpLeft) player.turnCorner(-corner);
-      if (right && !player.lastSharpRight) player.turnCorner(corner);
-      player.turn(0, dt);
+      if (left && !player.lastSharpLeft) player.angle -= corner;
+      if (right && !player.lastSharpRight) player.angle += corner;
       player.lastSharpLeft = left;
       player.lastSharpRight = right;
     } else {
@@ -795,6 +783,8 @@ class Game {
       player.turn(direction * player.turnRate() * dt, dt);
     }
 
+    player.skidBefore = player.skid;
+    if (player.ice) player.skid = skidOf(player);
     const distance = player.speed() * dt;
     const ox = player.x;
     const oy = player.y;
@@ -915,8 +905,9 @@ class Game {
         break;
       }
     }
+    if (player.ice) this.sliding.add(segment, player.skidBefore, player.skid);
     this.world.addSegment(segment);
-    this.undrawn.push(segment);
+    if (!segment.skid) this.undrawn.push(segment);
     this.net?.trackSegment(player, segment);
   }
 
@@ -1021,6 +1012,7 @@ class Game {
     ctx.restore();
     const strokes = new Map();
     for (const segment of this.world.segments) {
+      if (segment.skid) continue;
       const key = `${segment.color}/${segment.radius}`;
       let stroke = strokes.get(key);
       if (!stroke) strokes.set(key, stroke = { segment, path: new Path2D(), x: NaN, y: NaN, sx: 0, sy: 0 });
@@ -1044,10 +1036,11 @@ class Game {
 
   // One stroke per color and width: thousands of single ones would take a phone
   // several frames.
-  strokeSegments(segments) {
-    const ctx = this.trailCtx;
+  // Lines that still slide on ice are drawn anew for every picture instead.
+  strokeSegments(segments, ctx = this.trailCtx) {
     const groups = new Map();
     for (const segment of segments) {
+      if (segment.skid && ctx === this.trailCtx) continue;
       const key = `${segment.color}/${segment.radius}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(segment);
@@ -1446,6 +1439,7 @@ class Game {
     // Back to logical coordinates (world units) for everything below.
     this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
     if (this.mode === 'client') this.net.drawLiveTrails(this.ctx);
+    else this.strokeSegments(this.sliding.lines, this.ctx);
     this.special.drawBeyondWalls(this.ctx);
     this.ctx.save();
     // Global wall-pass: gold border fades invisible->visible on a smooth 1s sine cycle.
@@ -1510,8 +1504,7 @@ class Game {
       else if (player.has('reverse')) this.ctx.globalAlpha = 1;
       this.ctx.fillStyle = player.has('nosteer') ? '#CFCFCF' : player.has('reverse') ? '#3399FF' : '#FFE800';
       const tipR = player.thickness() / 2 * .8;
-      if (player.ice) this.drawSled(this.ctx, player, tipR);
-      else if (player.cornerAngle()) {
+      if (player.cornerAngle()) {
         // Square cornering head, axis-aligned with the heading.
         this.ctx.save();
         this.ctx.translate(player.x, player.y);

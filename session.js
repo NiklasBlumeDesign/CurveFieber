@@ -306,7 +306,7 @@ export class HostSession extends DeviceSession {
     const colors = game.players.map(p => p.color);
     this.trails.correct(game.holes.list.length ? 16 : 40);
     while (size < this.transport.logLimit) {
-      const text = this.trails.take(colors);
+      const text = this.trails.take(colors, !!game.special.type?.ice);
       if (!text) break;
       this.log.push({ seq: this.nextSeq++, text });
       size += text.length;
@@ -614,6 +614,7 @@ export class ClientSession extends DeviceSession {
 
     const decay = Math.exp(-Math.min(100, now - (this.lastFrame ?? now)) / GLIDE);
     this.lastFrame = now;
+    for (const piece of this.trails.slide(now, game.holes.list.length > 0)) this.paint(piece);
     this.live = [];
     const news = this.shown && this.shown.state !== this.state && this.shown.state.cl === this.state.cl &&
       this.shown.state.ps.length === this.state.ps.length;
@@ -687,10 +688,9 @@ export class ClientSession extends DeviceSession {
       const corner = player.cornerAngle();
       if (corner && !player.has('nosteer')) {
         if (own || !bits) {
-          if (left && !sharpLeft) player.turnCorner(-corner);
-          if (right && !sharpRight) player.turnCorner(corner);
+          if (left && !sharpLeft) player.angle -= corner;
+          if (right && !sharpRight) player.angle += corner;
         }
-        player.turn(0, step / 1000);
         sharpLeft = left;
         sharpRight = right;
       } else {
@@ -737,8 +737,7 @@ export class ClientSession extends DeviceSession {
     return [...this.trails.pieces.values()].filter(piece => piece.color === color);
   }
 
-  paint(piece) {
-    const ctx = this.game.trailCtx;
+  paint(piece, ctx = this.game.trailCtx) {
     ctx.strokeStyle = this.game.players[piece.color]?.color || '#ffffff';
     ctx.lineWidth = piece.radius * 2;
     ctx.lineCap = 'round';
@@ -758,6 +757,7 @@ export class ClientSession extends DeviceSession {
     // One path per color and width keeps this fast with thousands of pieces.
     const groups = new Map();
     for (const piece of this.trails.pieces.values()) {
+      if (piece.skid) continue; // drawn with the heads
       const key = `${piece.color}/${piece.radius}`;
       if (!groups.has(key)) groups.set(key, []);
       groups.get(key).push(piece);
@@ -780,6 +780,7 @@ export class ClientSession extends DeviceSession {
 
   // The stretch between the last reported trail and the predicted heads.
   drawLiveTrails(ctx) {
+    for (const piece of this.trails.fresh.values()) this.paint(piece, ctx);
     for (const { player, path } of this.live) {
       ctx.strokeStyle = player.color;
       ctx.lineWidth = player.thickness();

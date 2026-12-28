@@ -3,7 +3,10 @@
 // field or recolored by a switch. Guests only paint what they receive.
 //
 // One piece is 12 bytes: id (2 + 3 bits), color index and flags (1), radius (1),
-// and the two end points (4 x 2).
+// and the two end points (4 x 2). In a round on ice, 4 more bytes tell how far each end is
+// going to slide from there, and a '!' in front of the text says so.
+
+import { slideLine } from './ice.js';
 
 const REMOVED = 128;
 const RESHAPED = 64; // not just longer than before
@@ -37,7 +40,7 @@ export class TrailSender {
     let piece = this.current.get(player.id);
     const angle = Math.atan2(segment.by - segment.ay, segment.bx - segment.ax);
     const last = piece?.segments[piece.segments.length - 1];
-    if (!last || piece.count >= SEGMENTS_PER_PIECE || last.erased || last.radius !== segment.radius ||
+    if (!last || piece.count >= SEGMENTS_PER_PIECE || last.erased || !last.skid !== !segment.skid || last.radius !== segment.radius ||
         last.color !== segment.color || Math.abs(Math.sin((angle - piece.angle) / 2)) * 2 > MAX_BEND || Math.hypot(last.bx - segment.ax, last.by - segment.ay) > .5) {
       piece = { id: this.pieces.length, segments: [], count: 0, angle };
       this.pieces.push(piece);
@@ -114,20 +117,21 @@ export class TrailSender {
   }
 
   // Takes up to one batch of changed pieces as text, or '' when nothing changed.
-  take(colors) {
+  take(colors, onIce = false) {
     if (!this.dirty.size) return '';
+    const size = onIce ? 16 : 12;
     const batch = [];
     for (const piece of this.dirty) {
       this.dirty.delete(piece);
       this.stale.delete(piece);
       if (piece.reshaped) this.straighten(piece);
       batch.push(piece);
-      if (batch.length >= PIECES_PER_BATCH) break;
+      if (batch.length * size >= PIECES_PER_BATCH * 12) break;
     }
-    const bytes = new Uint8Array(batch.length * 12);
+    const bytes = new Uint8Array(batch.length * size);
     const view = new DataView(bytes.buffer);
     batch.forEach((piece, i) => {
-      const at = i * 12;
+      const at = i * size;
       const alive = piece.segments;
       const idBits = (piece.id >> 16 & 7) << ID_HIGH_BITS;
       view.setUint16(at, piece.id & 65535);
@@ -140,22 +144,27 @@ export class TrailSender {
       view.setUint8(at + 2, Math.max(0, colors.indexOf(first.color)) | idBits | (piece.reshaped ? RESHAPED : 0));
       piece.reshaped = false;
       view.setUint8(at + 3, Math.round(first.radius * 16));
-      view.setUint16(at + 4, encodePosition(first.ax));
-      view.setUint16(at + 6, encodePosition(first.ay));
-      view.setUint16(at + 8, encodePosition(last.bx));
-      view.setUint16(at + 10, encodePosition(last.by));
+      view.setUint16(at + 4, encodePosition(first.skid ? first.skid.ax : first.ax));
+      view.setUint16(at + 6, encodePosition(first.skid ? first.skid.ay : first.ay));
+      view.setUint16(at + 8, encodePosition(last.skid ? last.skid.bx : last.bx));
+      view.setUint16(at + 10, encodePosition(last.skid ? last.skid.by : last.by));
+      if (onIce) [first.skid?.dax, first.skid?.day, last.skid?.dbx, last.skid?.dby].forEach((way, n) => view.setInt8(at + 12 + n, Math.round((way || 0) * 2)));
     });
-    return btoa(String.fromCharCode(...bytes));
+    return (onIce ? '!' : '') + btoa(String.fromCharCode(...bytes));
   }
 }
 
 export class TrailReceiver {
   constructor() {
     this.pieces = new Map();
+    this.fresh = new Map(); // those that still slide on ice
+    this.newest = new Map(); // by color
   }
 
   clear() {
     this.pieces.clear();
+    this.fresh.clear();
+    this.newest.clear();
   }
 
   // Applies a batch. Calls paint(piece) for pieces that are new or only grew;
@@ -163,32 +172,61 @@ export class TrailReceiver {
   // Corrections of less than `tolerance` px do not count: they would only make lines jagged
   // while a black hole moves them here as well.
   apply(text, paint, now = 0, tolerance = 0) {
-    const raw = atob(text);
+    const onIce = text[0] === '!';
+    const size = onIce ? 16 : 12;
+    const raw = atob(onIce ? text.slice(1) : text);
     const view = new DataView(Uint8Array.from(raw, c => c.charCodeAt(0)).buffer);
     let repaint = false;
-    for (let at = 0; at + 12 <= view.byteLength; at += 12) {
+    for (let at = 0; at + size <= view.byteLength; at += size) {
       const meta = view.getUint8(at + 2);
       const id = view.getUint16(at) | (meta >> ID_HIGH_BITS & 7) << 16;
       if (meta & REMOVED) {
+        this.fresh.delete(id);
         if (this.pieces.delete(id)) repaint = true;
         continue;
       }
       const position = offset => view.getUint16(at + offset) / POSITION_SCALE - POSITION_OFFSET;
       const piece = {
-        color: meta & 7, radius: view.getUint8(at + 3) / 16,
+        id, color: meta & 7, radius: view.getUint8(at + 3) / 16,
         ax: position(4), ay: position(6), bx: position(8), by: position(10)
       };
       // When its two ends were drawn, roughly.
       const before = this.pieces.get(id);
       piece.start = before?.start ?? now;
-      if (tolerance && before && meta & RESHAPED && ['ax', 'ay', 'bx', 'by'].every(key => Math.abs(piece[key] - before[key]) < tolerance)) {
+      const skid = onIce ? [12, 13, 14, 15].map(offset => view.getInt8(at + offset) / 2) : null;
+      if (skid?.some(way => way)) {
+        const { ax, ay, bx, by } = piece;
+        piece.skid = { ax, ay, bx, by, dax: skid[0], day: skid[1], dbx: skid[2], dby: skid[3] };
+        // Both sides of a joint have to move together.
+        const last = this.newest.get(piece.color);
+        if (!before && last && Math.hypot(last.skid.bx - ax, last.skid.by - ay) < .1) piece.start = last.end;
+      }
+      if (tolerance && before && !piece.skid && meta & RESHAPED && ['ax', 'ay', 'bx', 'by'].every(key => Math.abs(piece[key] - before[key]) < tolerance)) {
         for (const key of ['ax', 'ay', 'bx', 'by']) piece[key] = before[key];
       }
       piece.end = before && meta & RESHAPED ? before.end : now;
       this.pieces.set(id, piece);
-      if (meta & RESHAPED) repaint = true;
+      const wasFresh = this.fresh.delete(id);
+      if (piece.skid) {
+        this.fresh.set(id, piece);
+        if (!(meta & RESHAPED)) this.newest.set(piece.color, { skid: piece.skid, end: piece.end });
+        slideLine(piece, now, piece.start, piece.end);
+        if (before && !wasFresh) repaint = true;
+      } else if (meta & RESHAPED) repaint = true;
       else paint(piece);
     }
     return repaint;
+  }
+
+  // Moves the pieces that still slide, and returns those that have come to rest.
+  slide(now, stop) {
+    const done = [];
+    for (const [id, piece] of this.fresh) {
+      if (!stop && slideLine(piece, now, piece.start, piece.end)) continue;
+      piece.skid = null;
+      this.fresh.delete(id);
+      done.push(piece);
+    }
+    return done;
   }
 }

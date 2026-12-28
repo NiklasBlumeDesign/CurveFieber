@@ -1,16 +1,19 @@
+import { NONE } from './ice.js';
+
 const GAP_OPENING = 17.5; // px between the two ends of a line at a gap
 
 // On ice a curve is like a car in a slide: it points where it is steered at once, but
 // keeps gliding the old way, and the ice pulls it round only slowly. After a turn it
 // swings on, unless one steers against it. Works on anything with `angle`, the way it
 // glides, and `slip`, how far it points away from that, so for the bots' plans as well.
-// `grip` is how fast it can be pulled round, in radians per second.
+// `grip` is how fast it can be pulled round, in radians per second. As that is the same
+// at any speed, a fast curve takes just as long and needs much wider turns.
 const MAX_SLIP = 1.25;
 export function slide(curve, turn, dt, grip) {
-  const most = Math.max(MAX_SLIP, Math.abs(curve.slip)); // a corner power-up may exceed it
   const pulled = grip * Math.sin(curve.slip + turn / 2) * dt;
   curve.angle += pulled;
-  curve.slip = Math.max(-most, Math.min(most, curve.slip + turn - pulled));
+  curve.slip = Math.max(-MAX_SLIP, Math.min(MAX_SLIP, curve.slip + turn - pulled));
+  return pulled / dt;
 }
 
 export class Player {
@@ -40,6 +43,7 @@ export class Player {
     this.y = 0;
     this.angle = 0;
     this.slip = 0; // on ice: how far it points away from the way it glides, in radians
+    this.swing = 0; // on ice: about how fast it is turning, in radians per second
     this.ice = 0;  // grip in a round on ice, otherwise 0
     this.baseSpeed = 140;
     this.baseRadius = 4.5; // ~9px wide trail at the 1024 world scale, like the original
@@ -61,6 +65,9 @@ export class Player {
     this.y = y;
     this.angle = angle;
     this.slip = 0;
+    this.swing = 0;
+    this.ice = 0;
+    this.skid = NONE; // how far its line is about to slide
     this.alive = true;
     this.leftPressed = false;
     this.rightPressed = false;
@@ -107,18 +114,14 @@ export class Player {
   turnRate() {
     let rate = this.baseTurn;
     // Fast power-up: sharper cornering so the doubled speed keeps a manageable turn.
-    if (this.has('speedMult')) rate *= 1.2;
+    if (this.has('speedMult') && !this.ice) rate *= 1.2;
     rate *= Math.sqrt(this.pace);
     return rate;
   }
   // Turns by an angle within dt seconds.
   turn(angle, dt) {
-    if (this.ice) slide(this, angle, dt, this.ice);
-    else this.angle += angle;
-  }
-  // A corner power-up turns at once, or slides round the corner on ice.
-  turnCorner(angle) {
-    if (this.ice) this.slip += angle;
+    // The swing grows and fades gently, or the sliding line would get a corner there.
+    if (this.ice) this.swing += (slide(this, angle, dt, this.ice) - this.swing) * Math.min(1, dt / .22);
     else this.angle += angle;
   }
   has(name) {
