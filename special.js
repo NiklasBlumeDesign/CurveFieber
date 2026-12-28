@@ -1,4 +1,5 @@
 import { Flood } from './flood.js';
+import { Snow } from './snow.js';
 import { isTouchDevice } from './touch.js';
 
 // Special rounds: now and then a round is a little different, for everyone alike.
@@ -15,7 +16,7 @@ export const SPECIAL_ROUNDS = [
   { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', icon: './textures/round_blackout_a.png', light: LIGHT },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
   { id: 'turbo', name: 'TURBO', label: 'Turbo', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) },
-  { id: 'ice', name: 'BLACK ICE', label: 'Black Ice', icon: './textures/round_ice_a.png', ice: 2.6 },
+  { id: 'ice', name: 'ICE', label: 'Ice', icon: './textures/round_ice_a.png', ice: 2.6 },
   { id: 'flood', name: 'FLOOD', label: 'Flood', icon: './textures/round_flood_a.png', flood: true }
 ];
 
@@ -95,6 +96,7 @@ export class SpecialRounds {
   constructor(game) {
     this.game = game;
     this.flood = new Flood(game);
+    this.snow = new Snow(game);
     this.banner = document.querySelector('#round-name');
     this.reset();
   }
@@ -272,6 +274,7 @@ export class SpecialRounds {
     if (!this.type?.ice) return;
     this.floor ||= this.paintIce();
     ctx.drawImage(this.floor, 0, 0, this.game.width, this.game.height);
+    this.snow.draw(ctx);
   }
 
   paintIce() {

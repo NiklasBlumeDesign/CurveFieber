@@ -22,12 +22,13 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | --- | --- |
 | `game.js`, `player.js`, `collision.js`, `powerups.js` | the game itself |
 | `teams.js` | 2 vs 2 |
-| `special.js` | special rounds such as the blackout or black ice, and power-ups that move the whole arena |
+| `special.js` | special rounds such as the blackout or ice, and power-ups that move the whole arena |
 | `blackhole.js` | the black hole power-up |
 | `winner.js` | the end of a match: winner, how well they did, confetti |
 | `glow.js` | the glow around magnetic lines |
 | `bot.js` | route planning of the bots |
 | `flood.js` | the special round with rising water and islands |
+| `snow.js` | snowflakes for the round on ice |
 | `spawn.js` | where everyone starts |
 | `fullscreen.js` | full screen on phones |
 | `touch.js` | on-screen steering |
