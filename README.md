@@ -29,6 +29,7 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `bot.js` | route planning of the bots |
 | `flood.js` | the special round with rising water and islands |
 | `snow.js` | snowflakes for the round on ice |
+| `kraken.js` | the special round with the sea monster |
 | `spawn.js` | where everyone starts |
 | `fullscreen.js` | full screen on phones |
 | `touch.js` | on-screen steering |

@@ -51,6 +51,7 @@ export class Player {
     this.history = []; // where the head was during the last seconds, for time travel
     this.rewind = null; // on the way back: { start, duration, cutAt }
     this.drift = 0; // radians per second that power-ups of others turn this curve
+    this.held = null; // by a tentacle, see kraken.js
     this.wanted = false; // has a bounty: the others score when this curve crashes
     this.resetTick = 0; // bumped on every spawn — lets bots freshen per-round state
   }
@@ -68,6 +69,7 @@ export class Player {
     this.stopRewind();
     this.drift = 0;
     this.lure = null;
+    this.held = null;
     this.wanted = false;
     this.pace = 1; // rises for everyone in a turbo round
     this.wantedSince = null; // when this screen first showed the crosshairs

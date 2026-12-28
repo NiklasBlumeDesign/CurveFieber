@@ -1,4 +1,5 @@
 import { Flood } from './flood.js';
+import { Kraken } from './kraken.js';
 import { Snow } from './snow.js';
 import { isTouchDevice } from './touch.js';
 
@@ -9,6 +10,7 @@ import { isTouchDevice } from './touch.js';
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
 //   ice:      how fast a sliding curve is pulled round, in radians per second
+//   kraken:   tentacles come up and grab the curves, see kraken.js
 //   flood:    the water rises again and again, see flood.js
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
 const LIGHT = 200;
@@ -17,7 +19,8 @@ export const SPECIAL_ROUNDS = [
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
   { id: 'turbo', name: 'TURBO', label: 'Turbo', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) },
   { id: 'ice', name: 'ICE', label: 'Ice', icon: './textures/round_ice_a.png', ice: 2.6 },
-  { id: 'flood', name: 'FLOOD', label: 'Flood', icon: './textures/round_flood_a.png', flood: true }
+  { id: 'flood', name: 'FLOOD', label: 'Flood', icon: './textures/round_flood_a.png', flood: true },
+  { id: 'kraken', name: 'KRAKEN', label: 'Kraken', icon: './textures/round_kraken_a.png', kraken: true }
 ];
 
 // What power-ups do to the whole arena, in any round. The host starts them with
@@ -97,6 +100,7 @@ export class SpecialRounds {
     this.game = game;
     this.flood = new Flood(game);
     this.snow = new Snow(game);
+    this.kraken = new Kraken(game);
     this.banner = document.querySelector('#round-name');
     this.reset();
   }
@@ -124,6 +128,7 @@ export class SpecialRounds {
     this.phase = 'soon';
     this.effects = [];
     this.flood.reset();
+    this.kraken.reset();
     this.angle = 0;
     this.moveWalls(0);
     const { ui } = this.game;
@@ -190,6 +195,7 @@ export class SpecialRounds {
     }
     this.announce(this.phase === 'soon' ? this.type : null);
     this.flood.frame();
+    this.kraken.frame();
 
     const since = at => (game.now - at) / 1000;
     const on = this.phase === 'on';
@@ -266,11 +272,13 @@ export class SpecialRounds {
     for (const item of game.powerups.items) push(item, 28);
     for (const gate of game.portals?.gates || []) push(gate, 62);
     for (const hole of game.holes.list) push(hole, 90);
+    for (const tentacle of this.kraken.tentacles) push(tentacle, 45);
   }
 
   // A round on ice has a frosty floor, faint enough for the lines to stand out.
   drawFloor(ctx) {
     this.flood.draw(ctx);
+    this.kraken.drawFloor(ctx);
     if (!this.type?.ice) return;
     this.floor ||= this.paintIce();
     ctx.drawImage(this.floor, 0, 0, this.game.width, this.game.height);

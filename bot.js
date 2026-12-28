@@ -219,7 +219,14 @@ export class BotBrain {
     // While someone's line is magnetic, keep well away from lines.
     self.lured = game.players.some(p => areFoes(p, player) && p.alive && p.has('attract'));
     const { flood } = game.special;
+    const threats = new Map(); // the same for every route
+    self.threatsAt = t => {
+      const step = Math.round(t / SIM_STEP);
+      if (!threats.has(step)) threats.set(step, self.kraken.threats(t).filter(threat => self.sees(threat.x, threat.y)));
+      return threats.get(step);
+    };
     self.flood = flood.active && flood.wave ? flood : null;
+    self.kraken = game.special.kraken.active && game.special.kraken.tentacles.length ? game.special.kraken : null;
     this.lookAround(self);
     self.holes = game.holes.list.filter(hole => self.sees(hole.x, hole.y));
     self.gripped = self.holes.length > 0 && game.holes.grips(player);
@@ -342,6 +349,7 @@ export class BotBrain {
     // The longest way between two points of a path, or 0 when it can jump.
     const stride = self.throughWalls > 0 || game.portals ? 0 : self.player.baseSpeed * self.player.pace * 2 * SIM_STEP + .1;
     const steps = Math.round(hold / SIM_STEP);
+    const threats = self.kraken && Array.from({ length: steps }, (_, i) => self.threatsAt(route.t + (i + 1) * SIM_STEP));
     for (let i = 0; i < steps; i++) {
       const t = child.t += SIM_STEP;
       const speed = this.speedAt(self, t);
@@ -403,6 +411,13 @@ export class BotBrain {
           return child;
         }
         if (distance < 70) child.tight += (70 - distance) / 35 / (1 + t);
+      }
+      if (self.kraken) {
+        for (const { x: hx, y: hy, tx, ty, reach } of threats[i]) {
+          if (Math.hypot(hx - x, hy - y) > 230) continue;
+          const near = Math.hypot(tx - x, ty - y);
+          if (near < reach) child.tight += (1 - near / reach) * 5 / (1 + t);
+        }
       }
       if (self.flood) {
         child.air = self.flood.breathe(child.air, x, y, self.now + t * 1000, SIM_STEP);

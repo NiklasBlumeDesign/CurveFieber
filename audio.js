@@ -133,6 +133,10 @@ export class AudioManager {
     noise.start(start);
     noise.stop(start + 7);
   }
+  // Something comes up through the water.
+  splash() { this.tone(210, .22, 'sine', .12); this.tone(420, .12, 'triangle', .05, .04); this.tone(120, .4, 'sine', .12, .06); }
+  grab() { this.tone(300, .1, 'sawtooth', .06); this.tone(190, .14, 'sawtooth', .06, .08); this.tone(110, .3, 'sawtooth', .06, .18); }
+  loose() { this.tone(330, .08, 'triangle', .08); this.tone(520, .1, 'triangle', .08, .06); this.tone(780, .14, 'triangle', .07, .13); }
   // The water is coming: two tones, twice.
   alarm() { [0, .32].forEach(delay => { this.tone(620, .16, 'triangle', .07, delay); this.tone(830, .2, 'triangle', .07, delay + .14); }); }
   // Water that rushes in, stays for a while and runs off.

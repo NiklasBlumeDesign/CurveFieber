@@ -9,7 +9,7 @@ import { TrailSender, TrailReceiver } from './trail-sync.js';
 // what the host reports. To make up for the way there and back, guests move
 // their own curve ahead with their latest steering; the host's word is final.
 
-const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal', 'rewind', 'attract'];
+const FLAGS = ['speedMult', 'slowMult', 'thicknessMult', 'slim', 'ghost', 'wallpass', 'sharp', 'reverse', 'nosteer', 'magnet', 'eraser', 'diagonal', 'rewind', 'attract', 'held'];
 const COUNTDOWN = 3000;
 const MAX_PREDICTION = 500;
 const MAX_COASTING = 250;     // how long other curves drive on without news
@@ -330,6 +330,7 @@ export class HostSession extends DeviceSession {
         .map(effect => [Math.round(effect.x), Math.round(effect.y), colors.indexOf(effect.color), Math.round(game.now - effect.at), effect.size]).slice(-6),
       sp: game.special.state(),
       fl: game.special.flood.state(),
+      kr: game.special.kraken.state(),
       sc: game.players.map(p => p.score),
       fx: [game.sfxCount.pickup, game.sfxCount.crash, game.sfxCount.win, game.sfxCount.beep, game.sfxCount.boom, game.sfxCount.hole, game.sfxCount.burst],
       ms: text ? [text, game.roundMessage.style.color, game.mode === 'playing' ? 0 : 1] : 0,
@@ -534,6 +535,7 @@ export class ClientSession extends DeviceSession {
     game.forward = Math.max(1, Math.min(5, number(data.ff)));
     game.special.apply(data.sp, this.stateAt);
     game.special.flood.apply(data.fl, this.stateAt);
+    game.special.kraken.apply(data.kr, this.stateAt);
     game.result = Array.isArray(data.wn) ? data.wn : null;
     const fx = Array.isArray(data.fx) ? data.fx : [0, 0, 0];
     ['pickup', 'crash', 'win', 'beep', 'boom', 'hole', 'burst'].forEach((name, i) => {
@@ -662,7 +664,7 @@ export class ClientSession extends DeviceSession {
     let gapTimer = Math.max(0, gap);
     let gapRemaining = Math.max(0, -gap) / 10;
     const path = [{ x: player.x, y: player.y, draws: false }];
-    if (!state.go || !player.alive || player.has('rewind')) return path;
+    if (!state.go || !player.alive || player.has('rewind') || player.has('held')) return path;
     const own = this.own.includes(player) && until > 0;
     const from = own ? until : receivedAt;
     const ahead = Math.min(own ? MAX_PREDICTION : MAX_COASTING, now - from) * (own ? 1 : this.game.forward);

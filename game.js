@@ -387,6 +387,8 @@ class Game {
     for (const bomb of this.bombs) bomb.at += 1000; // nobody can flee during the pause
     this.holes.delay(1000);
     this.special.flood.delay(1000);
+    this.special.kraken.letAllGo();
+    this.special.kraken.delay(1000);
     this.roundMessage.textContent = 'SWITCH!';
     this.roundMessage.style.color = '#66aaff';
 
@@ -568,6 +570,7 @@ class Game {
         this.rewindPlayer(player);
         continue;
       }
+      if (player.held) continue; // the tentacle moves it
       this.updatePlayer(player, dt);
       this.powerups.collect(player);
       if (this.now < this.switchPauseUntil) return;
@@ -606,6 +609,7 @@ class Game {
     this.pullToMagneticLines(dt);
     this.holes.pull(dt);
     this.special.flood.update(dt);
+    this.special.kraken.update(dt);
 
     // Eraser: everything inside the white circle around an active eraser's head
     // is removed from collision immediately (the picture follows once per frame in
@@ -690,7 +694,7 @@ class Game {
 
   // Sends the curve back along its own line to where it was two seconds ago.
   timeTravel(player) {
-    if (player.rewind || !player.history.length) return;
+    if (player.rewind || player.held || !player.history.length) return;
     const duration = Math.max(200, REWIND_TIME * Math.min(1, (this.simNow - player.history[0].time) / TIME_TRAVEL));
     player.rewind = { start: this.simNow, duration, cutAt: 0 };
     player.status.rewind = this.now + duration + 100; // tells online guests; cleared in rewindPlayer
@@ -1522,6 +1526,7 @@ class Game {
       this.ctx.restore();
     }
     this.special.flood.drawBreath(this.ctx);
+    this.special.kraken.draw(this.ctx);
     this.special.drawDarkness(this.ctx);
     this.drawForward(this.ctx);
   }
