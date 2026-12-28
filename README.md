@@ -39,4 +39,4 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | `trail-sync.js` | sends trails from the host to the guests |
 | `transport.js`, `server.js` | connection between the phones: direct (WebRTC) where the networks allow it, otherwise over the server |
 | `music.js` | background music, in step on all phones of a room |
-| `songs.js`, `*.mp3` | the songs to choose from and how to add one (all but "Deep House" and "Tech House" were made with Google's generative AI) |
+| `songs.js`, `*.mp3` | the songs to choose from and how to add one ("Apex Point" was made with Google's generative AI, the house songs were computed from scratch) |
