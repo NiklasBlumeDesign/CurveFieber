@@ -262,7 +262,7 @@ body {
 .switch.off i { background: radial-gradient(circle at 14px 14px, #111 0 10px, transparent 11px) #666; }
 .music-switch span { color: var(--gold); font-size: 20px; }
 .switch b { min-width: 26px; text-align: left; text-transform: uppercase; }
-#round-toggle-list { margin-bottom: 18px; }
+#round-toggle-list { grid-template-columns: repeat(2, 1fr); margin-bottom: 18px; }
 #fullscreen-row { display: flex; align-items: center; margin-top: 14px; color: #ccc; font-size: 15px; }
 #fullscreen-row.hidden { display: none; }
 #always-row { display: flex; align-items: center; margin: -4px 0 8px; color: #ccc; font-size: 15px; }

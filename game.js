@@ -403,6 +403,7 @@ class Game {
       x: player.x,
       y: player.y,
       angle: player.angle,
+      slip: player.slip,
       owner: player.id,
       status: { ...player.status },
       gapTimer: player.gapTimer,
@@ -419,6 +420,7 @@ class Game {
       player.x = source.x;
       player.y = source.y;
       player.angle = source.angle;
+      player.slip = source.slip;
       // Only a brief 100 ms grace is needed after the one-second visual pause.
       player.switchImmuneUntil = this.switchPauseUntil + 100;
       player.stopRewind(); // the past belongs to another curve now
@@ -505,6 +507,21 @@ class Game {
     if (!humans.length || humans.some(player => player.alive)) return 1;
     const bots = this.players.filter(player => player.alive).length;
     return (bots < 3 ? 3.5 : bots === 3 ? 3 : 2.2) * (this.frameTime > 24 ? .7 : 1);
+  }
+
+  // On ice the head is longer and shows where the curve points while it slides.
+  drawSled(ctx, player, size) {
+    const x = Math.cos(player.angle + player.slip) * size;
+    const y = Math.sin(player.angle + player.slip) * size;
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineWidth = size * 1.7;
+    ctx.strokeStyle = ctx.fillStyle;
+    ctx.beginPath();
+    ctx.moveTo(player.x - x * .6, player.y - y * .6);
+    ctx.lineTo(player.x + x * 2.2, player.y + y * 2.2);
+    ctx.stroke();
+    ctx.restore();
   }
 
   // The fast-forward sign in the top corner.
@@ -688,6 +705,7 @@ class Game {
     player.x = then.x;
     player.y = then.y;
     player.angle = then.angle;
+    player.slip = 0;
     if (progress === 1 || this.simNow >= rewind.cutAt) {
       rewind.cutAt = this.simNow + 30;
       this.world.removeDrawnAfter(player.id, then.time);
@@ -761,13 +779,14 @@ class Game {
 
     const corner = player.cornerAngle();
     if (corner && !player.has('nosteer')) {
-      if (left && !player.lastSharpLeft) player.angle -= corner;
-      if (right && !player.lastSharpRight) player.angle += corner;
+      if (left && !player.lastSharpLeft) player.turnCorner(-corner);
+      if (right && !player.lastSharpRight) player.turnCorner(corner);
+      player.turn(0, dt);
       player.lastSharpLeft = left;
       player.lastSharpRight = right;
     } else {
       const direction = (right ? 1 : 0) - (left ? 1 : 0);
-      player.angle += direction * player.turnRate() * dt;
+      player.turn(direction * player.turnRate() * dt, dt);
     }
 
     const distance = player.speed() * dt;
@@ -1408,6 +1427,7 @@ class Game {
     // Power-ups are drawn before the trail layer is composited on top (which is
     // transparent between curves), so trails always pass over them.
     this.ctx.setTransform(this.renderScale, 0, 0, this.renderScale, 0, 0);
+    this.special.drawFloor(this.ctx);
     this.lineGlow.draw(this.ctx);
     this.powerups.draw(this.ctx);
     this.drawPortals(this.ctx);
@@ -1484,7 +1504,8 @@ class Game {
       else if (player.has('reverse')) this.ctx.globalAlpha = 1;
       this.ctx.fillStyle = player.has('nosteer') ? '#CFCFCF' : player.has('reverse') ? '#3399FF' : '#FFE800';
       const tipR = player.thickness() / 2 * .8;
-      if (player.cornerAngle()) {
+      if (player.ice) this.drawSled(this.ctx, player, tipR);
+      else if (player.cornerAngle()) {
         // Square cornering head, axis-aligned with the heading.
         this.ctx.save();
         this.ctx.translate(player.x, player.y);

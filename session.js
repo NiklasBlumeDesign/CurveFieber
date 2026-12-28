@@ -350,7 +350,7 @@ export class HostSession extends DeviceSession {
     const until = guest?.time != null ? Math.round(guest.time) : 0;
     // Trail gaps: time until the next one starts, or minus the distance left in this one.
     const gap = player.gapRemaining > 0 ? -Math.ceil(player.gapRemaining * 10) : Math.round((player.gapTimer ?? 9) * 1000);
-    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap, Math.round(player.drift * 1000)];
+    return [Math.round(player.x * 10), Math.round(player.y * 10), Math.round(player.angle * 1000), flags, bits, until, gap, Math.round(player.drift * 1000), Math.round(player.slip * 1000)];
   }
 
   close() {
@@ -647,10 +647,11 @@ export class ClientSession extends DeviceSession {
   // the path travelled since that report. `draws` marks the points that a line
   // leads to: gaps start and end here exactly when they do for the host.
   predict(player, state, index, now, receivedAt) {
-    const [x, y, angle, flags, bits, until, gap, drift] = state.ps[index].map(number);
+    const [x, y, angle, flags, bits, until, gap, drift, slip] = state.ps[index].map(number);
     player.x = x / 10;
     player.y = y / 10;
     player.angle = angle / 1000;
+    player.slip = (slip || 0) / 1000;
     player.alive = !!(bits & 32);
     player.status = {};
     FLAGS.forEach((name, i) => { if (flags & (1 << i)) player.status[name] = 1; });
@@ -682,13 +683,14 @@ export class ClientSession extends DeviceSession {
       const corner = player.cornerAngle();
       if (corner && !player.has('nosteer')) {
         if (own || !bits) {
-          if (left && !sharpLeft) player.angle -= corner;
-          if (right && !sharpRight) player.angle += corner;
+          if (left && !sharpLeft) player.turnCorner(-corner);
+          if (right && !sharpRight) player.turnCorner(corner);
         }
+        player.turn(0, step / 1000);
         sharpLeft = left;
         sharpRight = right;
       } else {
-        player.angle += ((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * step / 1000;
+        player.turn(((right ? 1 : 0) - (left ? 1 : 0)) * player.turnRate() * step / 1000, step / 1000);
       }
       if (drift) player.angle += drift / 1000 * step / 1000;
       const distance = player.speed() * step / 1000;

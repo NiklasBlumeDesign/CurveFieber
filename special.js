@@ -6,12 +6,14 @@ import { isTouchDevice } from './touch.js';
 // All of these are optional, and t is the number of seconds into the round:
 //   inset(t): how far the walls have moved inwards, in px
 //   pace(t):  how much faster than usual everyone is
+//   ice:      how fast a sliding curve is pulled round, in radians per second
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
 const LIGHT = 200;
 export const SPECIAL_ROUNDS = [
   { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: LIGHT },
   { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
-  { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) }
+  { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) },
+  { id: 'ice', name: 'BLACK ICE', label: 'Black Ice', hint: 'You drift through every turn!', icon: './textures/round_ice_a.png', ice: 2.6 }
 ];
 
 // What power-ups do to the whole arena, in any round. The host starts them with
@@ -185,7 +187,10 @@ export class SpecialRounds {
     const on = this.phase === 'on';
     const type = on ? this.type : null;
     const pace = type?.pace?.(since(this.startedAt)) || 1;
-    for (const player of game.players) player.pace = pace;
+    for (const player of game.players) {
+      player.pace = pace;
+      player.ice = type?.ice || 0;
+    }
 
     let inset = type?.inset?.(since(this.startedAt)) || 0;
     let angle = 0;
@@ -253,6 +258,35 @@ export class SpecialRounds {
     for (const item of game.powerups.items) push(item, 28);
     for (const gate of game.portals?.gates || []) push(gate, 62);
     for (const hole of game.holes.list) push(hole, 90);
+  }
+
+  // A round on ice has a frosty floor, faint enough for the lines to stand out.
+  drawFloor(ctx) {
+    if (!this.type?.ice) return;
+    this.floor ||= this.paintIce();
+    ctx.drawImage(this.floor, 0, 0, this.game.width, this.game.height);
+  }
+
+  paintIce() {
+    const canvas = document.createElement('canvas');
+    const size = canvas.width = canvas.height = 1024;
+    const ctx = canvas.getContext('2d');
+    const frost = ctx.createRadialGradient(size / 2, size / 2, size * .2, size / 2, size / 2, size * .72);
+    frost.addColorStop(0, 'rgba(70, 150, 210, .1)');
+    frost.addColorStop(1, 'rgba(130, 205, 255, .25)');
+    ctx.fillStyle = frost;
+    ctx.fillRect(0, 0, size, size);
+    // Long shallow arcs, as skates leave them.
+    ctx.strokeStyle = 'rgba(190, 230, 255, .1)';
+    ctx.lineWidth = 1.5;
+    for (let i = 0; i < 26; i++) {
+      const spread = n => (Math.sin(i * n) + 1) / 2; // the same scratches every time
+      const from = spread(12.9) * Math.PI * 2;
+      ctx.beginPath();
+      ctx.arc(spread(78.2) * size, spread(37.7) * size, 180 + spread(5.3) * 420, from, from + .3 + spread(9.1) * .7);
+      ctx.stroke();
+    }
+    return canvas;
   }
 
   // Everything beyond the walls is dimmed, or beyond the light in a blackout.

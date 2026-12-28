@@ -1,3 +1,4 @@
+import { slide } from './player.js';
 import { areFoes } from './teams.js';
 
 // Bots look for a route the way a good player does: try many steering sequences
@@ -226,7 +227,7 @@ export class BotBrain {
     const items = this.wantedItems(player, traits.powerups ?? .5).filter(item => self.sees(item.x, item.y));
 
     const start = {
-      x: player.x, y: player.y, angle: player.angle, t: 0, turns: [], holds: [], path: [],
+      x: player.x, y: player.y, angle: player.angle, slip: player.slip, t: 0, turns: [], holds: [], path: [],
       clear: 0, steps: 0, item: 0, taken: null, tight: 0, safeUntil: (player.switchImmuneUntil - now) / 1000
     };
     const carried = this.continuePlan(state, start, self, enemies, items);
@@ -327,11 +328,12 @@ export class BotBrain {
   // Drives one more decision. Uses the same rules as the game itself.
   extend(route, turn, hold, self, enemies, items) {
     const { game } = this;
+    const { ice } = self.player;
     const child = {
-      x: route.x, y: route.y, angle: route.angle, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
+      x: route.x, y: route.y, angle: route.angle, slip: route.slip, t: route.t, turns: [...route.turns, turn], holds: [...route.holds, hold],
       path: route.path.slice(), clear: route.clear, steps: route.steps, item: route.item, taken: route.taken, tight: route.tight, safeUntil: route.safeUntil, dead: false
     };
-    if (turn && self.sharp > route.t && self.noSteer <= route.t) child.angle += turn * self.corner;
+    if (turn && self.sharp > route.t && self.noSteer <= route.t) child[ice ? 'slip' : 'angle'] += turn * self.corner;
     const immune = game.world.immuneMs / 1000;
     const bendRate = self.player.baseTurn * Math.sqrt(self.player.pace) * SIM_STEP / 2;
     // The longest way between two points of a path, or 0 when it can jump.
@@ -342,11 +344,13 @@ export class BotBrain {
       const speed = this.speedAt(self, t);
       // Half of the turn before and half after moving follows the real arc closely.
       const bend = self.sharp <= t && self.noSteer <= t ? turn * bendRate * (self.fast > t ? 1.2 : 1) : 0;
-      child.angle += bend;
+      if (ice) slide(child, bend, SIM_STEP / 2, ice);
+      else child.angle += bend;
       if (self.gripped) for (const hole of self.holes) child.angle += game.holes.turn(hole, child.x, child.y, child.angle, self.now + t * 1000) * bendRate * 2;
       let x = child.x + Math.cos(child.angle) * speed * SIM_STEP;
       let y = child.y + Math.sin(child.angle) * speed * SIM_STEP;
-      child.angle += bend;
+      if (ice) slide(child, bend, SIM_STEP / 2, ice);
+      else child.angle += bend;
       const seen = self.sees(x, y);
       const exit = seen && game.portalExit(x, y, child.angle, self.now + t * 1000);
       if (exit) {
@@ -458,12 +462,15 @@ export class BotBrain {
     const { game } = this;
     const turn = (enemy.rightPressed ? 1 : 0) - (enemy.leftPressed ? 1 : 0);
     const steering = enemy.has('nosteer') || enemy.cornerAngle() ? 0 : enemy.has('reverse') ? -turn : turn;
-    let { x, y, angle } = enemy;
+    let { x, y } = enemy;
+    const way = { angle: enemy.angle, slip: enemy.slip };
     const path = [{ x, y, t: 0 }];
     for (let t = SIM_STEP; t <= .9; t += SIM_STEP) {
-      if (t < .3) angle += steering * enemy.turnRate() * SIM_STEP;
-      x += Math.cos(angle) * enemy.speed() * SIM_STEP;
-      y += Math.sin(angle) * enemy.speed() * SIM_STEP;
+      const bend = t < .3 ? steering * enemy.turnRate() * SIM_STEP : 0;
+      if (enemy.ice) slide(way, bend, SIM_STEP, enemy.ice);
+      else way.angle += bend;
+      x += Math.cos(way.angle) * enemy.speed() * SIM_STEP;
+      y += Math.sin(way.angle) * enemy.speed() * SIM_STEP;
       if (!game.pointInsideArena(x, y)) break;
       path.push({ x, y, t });
     }

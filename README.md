@@ -22,7 +22,7 @@ their own pair of buttons. This mode also works with `start_server.bat`, without
 | --- | --- |
 | `game.js`, `player.js`, `collision.js`, `powerups.js` | the game itself |
 | `teams.js` | 2 vs 2 |
-| `special.js` | special rounds such as the blackout, and power-ups that move the whole arena |
+| `special.js` | special rounds such as the blackout or black ice, and power-ups that move the whole arena |
 | `blackhole.js` | the black hole power-up |
 | `winner.js` | the end of a match: winner, how well they did, confetti |
 | `glow.js` | the glow around magnetic lines |
