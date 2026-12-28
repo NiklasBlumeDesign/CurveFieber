@@ -199,7 +199,7 @@ export class Online {
     code.addData(this.link);
     code.make();
     qr.innerHTML = code.createSvgTag({ cellSize: 4, margin: 8, scalable: true });
-    $('#room-hint').textContent = this.host ? `Friends scan the code or open ${base}` : '';
+    $('#room-hint').textContent = '';
   }
 
   async share() {
@@ -207,7 +207,9 @@ export class Online {
       if (navigator.share) await navigator.share({ title: 'Curve Fieber', text: `Join my Curve Fieber room ${this.code}`, url: this.link });
       else {
         await navigator.clipboard.writeText(this.link);
-        $('#room-hint').textContent = 'Link copied.';
+        const button = $('#share-room');
+        button.textContent = 'LINK COPIED';
+        setTimeout(() => { button.textContent = 'SHARE LINK'; }, 2000);
       }
     } catch (error) {
       if (error?.name !== 'AbortError') $('#room-hint').textContent = this.link;

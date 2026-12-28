@@ -410,6 +410,8 @@ input { user-select: text; -webkit-user-select: text; }
 /* Opened through an invitation: joining is the main thing to do. */
 #home.invited #join-room { background: var(--gold); color: #111; }
 .primary-button:disabled, .step-button:disabled { opacity: .35; cursor: default; }
+/* Solid, as the lobby scrolls behind it. */
+.sticky-button:disabled { opacity: 1; background: #5c4f0c; color: #1c1c1c; }
 .form-error { margin: 10px 0 0; color: #ff8080; font-size: 15px; line-height: 1.35; }
 .form-error:empty { display: none; }
 .back-button, .step-button {
@@ -430,6 +432,7 @@ input { user-select: text; -webkit-user-select: text; }
 .room-qr svg { width: 100%; height: auto; }
 .room-hint { margin: 12px 0; color: #ccc; font-size: 15px; line-height: 1.4; overflow-wrap: anywhere; }
 .room-hint:empty { display: none; }
+#share-room { margin: 14px 0 12px; }
 .online-row { display: flex; align-items: center; gap: 12px; min-height: 42px; border-bottom: 1px solid #333; }
 .online-note { margin-left: auto; color: #aaa; font-size: 14px; }
 .device-player { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
