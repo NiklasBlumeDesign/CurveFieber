@@ -454,6 +454,7 @@ input { user-select: text; -webkit-user-select: text; }
 }
 
 /* ---------- Touch devices ---------- */
+.touch .round-message.tap-on::after { content: "Tap here to continue"; display: block; margin-top: 10px; font-size: 18px; letter-spacing: 0; }
 #touch-pads { display: none; }
 .touch #game-screen {
   position: relative;

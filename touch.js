@@ -2,8 +2,11 @@ export function isTouchDevice() {
   return window.matchMedia('(pointer: coarse)').matches;
 }
 
+const START_GRACE = 500; // ms; a tap meant to start the round comes too late and must not pause it
+
 // On-screen steering. One player steers with the left and right half of the
-// screen. Two to four players sharing a phone get a pair of buttons each, turned
+// screen; whoever can pause does so by tapping the arena, which then does not steer.
+// Two to four players sharing a phone get a pair of buttons each, turned
 // towards the edge they are sitting at.
 export class TouchControls {
   constructor(game) {
@@ -30,6 +33,11 @@ export class TouchControls {
     document.addEventListener('selectstart', event => { if (!event.target.closest?.('input')) event.preventDefault(); });
     this.screen.addEventListener('pointerdown', event => {
       if (event.target.closest('button')) return;
+      if (event.pointerType !== 'mouse' && game.canPause() && this.onArena(event)) {
+        event.preventDefault();
+        if (game.paused || game.now - game.startAt > START_GRACE) game.togglePause();
+        return;
+      }
       const pad = event.target.closest('.pad');
       if (pad) {
         event.preventDefault();
@@ -40,6 +48,15 @@ export class TouchControls {
       // steering when a round ends must not skip the result.
       if (this.game.mode !== 'lobby' && performance.now() - this.lastModeAt > 700) this.game.advance();
     });
+  }
+
+  // The pads of a single player lie on top of the arena, and an earthquake or the
+  // carousel moves it. So this goes by where it is laid out.
+  onArena(event) {
+    const canvas = this.game.canvas, stage = canvas.parentElement, screen = this.screen.getBoundingClientRect();
+    const x = event.clientX - screen.left - stage.offsetLeft - canvas.offsetLeft;
+    const y = event.clientY - screen.top - stage.offsetTop - canvas.offsetTop;
+    return x >= 0 && y >= 0 && x < canvas.offsetWidth && y < canvas.offsetHeight;
   }
 
   // Every frame: remember when the game last changed its mode.

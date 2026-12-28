@@ -113,8 +113,8 @@ class Game {
       if (event.code === 'Space') {
         event.preventDefault();
         if (event.repeat) return;
-        if (this.canPause()) this.togglePause();
-        else this.advance();
+        if (!this.canPause()) this.advance();
+        else if (!this.steersWithSpace()) this.togglePause();
       }
       if (event.code === 'Escape' && this.mode !== 'lobby') this.leaveMatch();
     });
@@ -142,11 +142,14 @@ class Game {
     }
   }
 
-  // Space pauses a running round, unless someone here steers with it. Online only the
-  // host can do that, for everyone.
+  // Space, or a tap on the arena, pauses a running round. Online only the host can do
+  // that, for everyone.
   canPause() {
-    return this.mode === 'playing' && this.now >= this.startAt &&
-      !this.players.some(p => !p.bot && !p.remote && (p.keys.left === 'Space' || p.keys.right === 'Space'));
+    return this.mode === 'playing' && this.now >= this.startAt;
+  }
+
+  steersWithSpace() {
+    return this.players.some(p => !p.bot && !p.remote && (p.keys.left === 'Space' || p.keys.right === 'Space'));
   }
 
   togglePause() {
@@ -161,6 +164,7 @@ class Game {
       [el.textContent, el.style.color] = this.messageBefore;
     }
     document.querySelector('#continue-hint').classList.toggle('hidden', !this.paused);
+    el.classList.toggle('tap-on', this.paused);
   }
 
   // Start freeze is over: unfreeze play without touching trails again.
@@ -336,6 +340,7 @@ class Game {
       for (let back = 30; back > 0; back -= 2) this.drawTrail(p, ...point(back), ...point(back - 2));
     });
     this.startAt = Infinity; // wait for spacebar to begin
+    this.roundMessage.classList.remove('tap-on'); // left during a pause
     this.mode = 'playing';
     this.roundMessage.textContent = isTouchDevice() ? 'Tap to start' : 'Press Space to start';
     this.roundMessage.style.color = '#fff';
