@@ -12,11 +12,11 @@ import { isTouchDevice } from './touch.js';
 //   light:    radius around one's own head beyond which everything is dark, in px, also for bots
 const LIGHT = 200;
 export const SPECIAL_ROUNDS = [
-  { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', hint: 'You only see what is near you!', icon: './textures/round_blackout_a.png', light: LIGHT },
-  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', hint: 'The walls are closing in!', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
-  { id: 'turbo', name: 'TURBO', label: 'Turbo', hint: 'Faster and faster!', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) },
-  { id: 'ice', name: 'BLACK ICE', label: 'Black Ice', hint: 'You drift through every turn!', icon: './textures/round_ice_a.png', ice: 2.6 },
-  { id: 'flood', name: 'FLOOD', label: 'Flood', hint: 'Get to an island before the water comes!', icon: './textures/round_flood_a.png', flood: true }
+  { id: 'blackout', name: 'BLACKOUT', label: 'Blackout', icon: './textures/round_blackout_a.png', light: LIGHT },
+  { id: 'shrinking', name: 'SHRINKING ARENA', label: 'Shrinking Arena', icon: './textures/round_shrinking_a.png', inset: t => t * 6 },
+  { id: 'turbo', name: 'TURBO', label: 'Turbo', icon: './textures/round_turbo_a.png', pace: t => 1 + Math.min(1.2, Math.max(0, t - 2) * .04) },
+  { id: 'ice', name: 'BLACK ICE', label: 'Black Ice', icon: './textures/round_ice_a.png', ice: 2.6 },
+  { id: 'flood', name: 'FLOOD', label: 'Flood', icon: './textures/round_flood_a.png', flood: true }
 ];
 
 // What power-ups do to the whole arena, in any round. The host starts them with
@@ -366,6 +366,6 @@ export class SpecialRounds {
   announce(type) {
     if (type === this.announced) return;
     this.announced = type;
-    this.banner.innerHTML = type ? `<small>Special round</small><strong>${type.name}</strong><span>${type.hint}</span>` : '';
+    this.banner.textContent = type ? type.name : '';
   }
 }

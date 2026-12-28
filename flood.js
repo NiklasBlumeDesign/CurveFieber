@@ -12,11 +12,26 @@ const LONGEST = 6500;
 const CALM = 3000;        // ms between two waves
 const BREATH = 2.2;       // seconds one can hold out in the water
 const RECOVERY = 1.6;     // seconds to get all of it back
-const LARGEST = 160;      // px radius of the first islands
+const LARGEST = 195;      // px radius of the first islands
 const SMALLER = 14;       // px less every time
-const SMALLEST = 100;
+const SMALLEST = 125;
 const DEEP = .6;          // from this level on, one is under water
 const SPEED = 140;        // px per second of a normal curve
+
+// Islands have bays and headlands: how far the shore is from the middle in one direction.
+// It follows from the place alone, so it is the same for everyone.
+const shoreAt = ({ x, y, r }, angle) =>
+  r * (1 + .09 * Math.sin(angle * 2 + x) + .07 * Math.sin(angle * 3 + y) + .035 * Math.sin(angle * 5 + x + y));
+
+// Draws the shore as a path, or a smaller or wider one like it.
+function shore(ctx, island, scale = 1, more = 0, x = island.x, y = island.y) {
+  for (let i = 0; i <= 72; i++) {
+    const angle = i / 72 * Math.PI * 2;
+    const distance = shoreAt(island, angle) * scale + more;
+    ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(angle) * distance, y + Math.sin(angle) * distance);
+  }
+  ctx.closePath();
+}
 
 export class Flood {
   constructor(game) {
@@ -41,7 +56,9 @@ export class Flood {
     return Math.max(0, Math.min(1, t / RISING, (RISING * 2 + this.wave.high - t) / RISING));
   }
 
-  onLand(x, y) { return this.wave.islands.some(island => Math.hypot(x - island.x, y - island.y) < island.r); }
+  onLand(x, y) {
+    return this.wave.islands.some(island => Math.hypot(x - island.x, y - island.y) < shoreAt(island, Math.atan2(y - island.y, x - island.x)));
+  }
 
   // How much breath is left `dt` seconds later, for bots' plans as well.
   breathe(air, x, y, at, dt) {
@@ -91,15 +108,19 @@ export class Flood {
     const { game } = this;
     const alive = game.players.filter(player => player.alive);
     const count = Math.max(1, Math.min(4, alive.length) - (this.count ? 1 : 0));
-    const r = Math.max(SMALLEST, LARGEST - this.count * SMALLER);
-    const lo = Math.min(game.width / 2, game.wallInner + r + 12);
+    const r = Math.round(Math.max(SMALLEST, LARGEST - this.count * SMALLER) * (count > 3 ? .87 : 1));
+    const lo = Math.min(game.width / 2, game.wallInner + r * 1.12);
     const reach = (WARNING + RISING * DEEP) / 1000 * SPEED * .75;
     let best = null;
     for (let attempt = 0; attempt < 60; attempt++) {
       const islands = [];
       let cost = 0;
       for (let i = 0; i < count; i++) {
-        const island = { x: Math.round(lo + Math.random() * (game.width - lo * 2)), y: Math.round(lo + Math.random() * (game.height - lo * 2)), r };
+        let island;
+        for (let tries = 0; tries < 25; tries++) {
+          island = { x: Math.round(lo + Math.random() * (game.width - lo * 2)), y: Math.round(lo + Math.random() * (game.height - lo * 2)), r };
+          if (islands.every(other => Math.hypot(other.x - island.x, other.y - island.y) > r * 2 + 70)) break;
+        }
         for (const other of islands) cost += Math.max(0, r * 2 + 70 - Math.hypot(other.x - island.x, other.y - island.y)) * 12;
         cost += [...game.world.segmentsWithin(island.x, island.y, r)].length * 2;
         islands.push(island);
@@ -130,8 +151,9 @@ export class Flood {
     // Small differences are only the way through the network.
     const same = this.wave && Math.abs(this.wave.at - began) < 250;
     if (this.wave && Math.abs(this.wave.at - began) > 3000) this.heard = 0;
-    const islands = [];
+    let islands = [];
     for (let i = 3; i + 2 < state.length; i += 3) islands.push({ x: Number(state[i]) || 0, y: Number(state[i + 1]) || 0, r: Math.max(0, Number(state[i + 2]) || 0) });
+    if (same && this.wave.islands.length === islands.length) islands = this.wave.islands; // they are painted already
     this.wave = { at: same ? this.wave.at : began, high: Number(state[1]) || 0, islands };
     this.game.players.forEach((player, i) => this.air.set(player.id, (Number(state[2]?.[i]) || 0) / 100));
   }
@@ -156,55 +178,55 @@ export class Flood {
     const t = game.now - this.wave.at;
     const level = this.level(game.now);
     if (t >= WARNING && !level) return;
+    const warning = t < WARNING;
     const { islands } = this.wave;
-    const shape = path => {
-      for (const { x, y, r } of islands) {
-        path.moveTo(x + r, y);
-        path.arc(x, y, r, 0, Math.PI * 2, true);
-      }
-    };
     ctx.save();
     if (level) {
       this.waves ||= paintWaves();
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(0, 0, game.width, game.height);
-      shape(ctx); // the other way round, so islands are left out
-      ctx.clip();
       ctx.globalAlpha = level;
+      ctx.fillStyle = 'rgba(0, 60, 150, .5)';
+      ctx.fillRect(0, 0, game.width, game.height);
       // Two layers that move against each other look like water.
       const size = this.waves.width;
       const time = game.now / 1000;
-      ctx.fillStyle = 'rgba(0, 60, 150, .5)';
-      ctx.fillRect(0, 0, game.width, game.height);
       for (const [vx, vy] of [[22, 9], [-15, 12]]) {
         const ox = (time * vx % size + size) % size - size;
         const oy = (time * vy % size + size) % size - size;
         for (let x = ox; x < game.width; x += size) for (let y = oy; y < game.height; y += size) ctx.drawImage(this.waves, x, y);
       }
-      ctx.restore();
     }
-    // Until the water is there, islands light up faster and faster.
-    const warning = t < WARNING;
-    const blink = warning ? .55 + .45 * Math.sin((t / 1000) ** 1.6 * 3) : 1;
-    ctx.globalAlpha = Math.min(1, t / 250) * (warning ? 1 : level);
-    ctx.beginPath();
-    shape(ctx);
-    ctx.fillStyle = 'rgba(80, 255, 150, .1)';
-    ctx.fill();
-    ctx.globalAlpha *= blink;
-    ctx.strokeStyle = 'rgba(80, 255, 150, .25)';
-    ctx.lineWidth = 12;
-    ctx.stroke();
-    ctx.strokeStyle = '#5dff9b';
+    const shown = Math.min(1, t / 250) * (warning ? 1 : level);
+    ctx.globalAlpha = shown;
+    for (const island of islands) {
+      island.picture ||= paintIsland(island);
+      const size = island.picture.width;
+      ctx.drawImage(island.picture, island.x - size / 2, island.y - size / 2);
+    }
+    // The shore: until the water is there, it lights up faster and faster; then foam laps at it.
+    const foam = level ? 5 + 3 * Math.sin(game.now / 450) : 0;
+    ctx.globalAlpha = shown * (warning ? .55 + .45 * Math.sin((t / 1000) ** 1.6 * 3) : 1);
+    ctx.strokeStyle = '#e4f8ff';
     ctx.lineWidth = 3;
-    ctx.stroke();
+    for (const island of islands) {
+      ctx.beginPath();
+      shore(ctx, island);
+      ctx.stroke();
+    }
+    if (foam) {
+      ctx.globalAlpha = shown * .35;
+      ctx.lineWidth = 4;
+      for (const island of islands) {
+        ctx.beginPath();
+        shore(ctx, island, 1, foam + 5);
+        ctx.stroke();
+      }
+    }
     if (warning) {
-      ctx.globalAlpha = .4;
-      ctx.fillStyle = '#5dff9b';
+      ctx.globalAlpha = shown * .75;
+      ctx.fillStyle = '#fff';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.font = `900 ${Math.round(islands[0].r * .8)}px Arial, sans-serif`;
+      ctx.font = `900 ${Math.round(islands[0].r * .7)}px Arial, sans-serif`;
       for (const { x, y } of islands) ctx.fillText(Math.ceil((WARNING - t) / 1000), x, y);
     }
     ctx.restore();
@@ -235,14 +257,64 @@ export class Flood {
   // In the dark, one still sees faintly where the islands are.
   strokeIslands(ctx) {
     if (!this.active || !this.wave || this.game.now - this.wave.at >= WARNING && !this.level(this.game.now)) return;
-    ctx.strokeStyle = '#5dff9b';
+    ctx.strokeStyle = '#e4f8ff';
     ctx.lineWidth = 3;
-    for (const { x, y, r } of this.wave.islands) {
+    for (const island of this.wave.islands) {
       ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
+      shore(ctx, island);
       ctx.stroke();
     }
   }
+}
+
+// An island from above: beach, grass and palms, all dark enough for the lines on it.
+function paintIsland(island) {
+  const canvas = document.createElement('canvas');
+  const middle = Math.ceil(island.r * 1.2) + 4;
+  canvas.width = canvas.height = middle * 2;
+  const ctx = canvas.getContext('2d');
+  const area = (scale, color) => {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    shore(ctx, island, scale, 0, middle, middle);
+    ctx.fill();
+  };
+  area(1, '#8a7245');
+  area(.94, '#75603a');
+  area(.8, '#24542f');
+  area(.74, '#1c4727');
+  area(.46, '#173d21');
+  // Palms along the edge of the grass, with a shadow to one side.
+  const palms = 5;
+  for (let i = 0; i < palms; i++) {
+    const angle = (i + .35 * Math.sin(island.x + i * 7)) / palms * Math.PI * 2 + island.y;
+    const distance = shoreAt(island, angle) * (.64 + .1 * Math.sin(island.y + i * 5));
+    const x = middle + Math.cos(angle) * distance;
+    const y = middle + Math.sin(angle) * distance;
+    const size = island.r * (.17 + .03 * Math.sin(i * 4 + island.x));
+    palm(ctx, x + size * .3, y + size * .35, size, i, 'rgba(0, 0, 0, .35)', 'rgba(0, 0, 0, 0)');
+    palm(ctx, x, y, size, i, '#3d8a45', '#6b4f2a');
+  }
+  return canvas;
+}
+
+function palm(ctx, x, y, size, turned, leaves, trunk) {
+  ctx.fillStyle = leaves;
+  for (let i = 0; i < 7; i++) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(turned + i / 7 * Math.PI * 2);
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(size * .5, -size * .34, size, size * .1);
+    ctx.quadraticCurveTo(size * .5, size * .08, 0, 0);
+    ctx.fill();
+    ctx.restore();
+  }
+  ctx.fillStyle = trunk;
+  ctx.beginPath();
+  ctx.arc(x, y, size * .14, 0, Math.PI * 2);
+  ctx.fill();
 }
 
 // A tile of small waves that fits together on all sides.
