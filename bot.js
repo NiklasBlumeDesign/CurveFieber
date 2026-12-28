@@ -19,9 +19,9 @@ const FINALISTS = 6;            // routes whose territory is worked out, the cos
 
 // How much each power-up is worth collecting.
 const ITEM_VALUE = {
-  'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'diagonal-self': .4, 'eraser-self': 1.2,
+  'speed-self': .3, 'slow-self': .8, skinny: .8, erase: 1, ghost: 1.1, 'sharp-self': .4, 'eraser-self': 1.2,
   'magnet-self': 1.2, 'attract-self': 1, 'wall-self': .8, 'speed-enemies': .8, 'slow-enemies': .5, 'fat-enemies': 1, 'reverse-enemies': 1,
-  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, 'black-hole': .4, earthquake: .3, shrink: .3, carousel: .3, blackout: .3, bounty: .4, random: .6
+  'sharp-enemies': .8, 'diagonal-enemies': .8, 'no-steer-enemies': 1.4, 'spawn-more': .6, 'wall-pass': .4, switch: .3, 'time-travel': .7, portals: .5, bomb: .5, 'black-hole': .4, earthquake: .3, shrink: .3, carousel: .3, blackout: .3, bounty: .8, random: .6
 };
 
 const wrapAngle = angle => Math.atan2(Math.sin(angle), Math.cos(angle));

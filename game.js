@@ -605,13 +605,14 @@ class Game {
     this.trailCanvasDirty = true;
   }
 
-  // Marks whoever leads. With a tie, chance decides between the leaders.
-  placeBounty() {
-    if (this.players.some(p => p.alive && p.wanted)) return;
-    const alive = this.players.filter(p => p.alive);
-    const top = Math.max(...alive.map(p => p.score));
-    const leaders = alive.filter(p => p.score === top);
-    if (!leaders.length) return;
+  // Marks whoever leads among the living foes of the collector, who gets rid of a bounty
+  // that way. With a tie, chance decides between the leaders.
+  placeBounty(collector) {
+    const foes = this.players.filter(p => p.alive && areFoes(p, collector));
+    if (!foes.length || this.players.some(p => p !== collector && p.alive && p.wanted)) return;
+    collector.wanted = false;
+    const top = Math.max(...foes.map(p => p.score));
+    const leaders = foes.filter(p => p.score === top);
     const target = leaders[Math.floor(Math.random() * leaders.length)];
     target.wanted = true;
     this.flash(target.x, target.y, '#ffe800', 90);

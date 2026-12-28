@@ -2,15 +2,14 @@ import { areFoes } from './teams.js';
 
 // Icons come from ./textures/<file>_a.png (alpha cutouts). Types without a
 // texture fall back to the drawn circle + symbol.
+// They are listed in this order, by color: green, red, blue, yellow.
 // `gives` is the status that a collector or its foes get for so many `seconds`.
 export const POWER_TYPES = [
   { id: 'speed-self', name: 'Speed', border: '#00e640', kind: 'self', gives: 'speedMult', seconds: 1.7, symbol: '>>', icon: './textures/fast_green_a.png' },
   { id: 'slow-self', name: 'Slow', border: '#00e640', kind: 'self', gives: 'slowMult', seconds: 5, symbol: '||', icon: './textures/slow_green_a.png' },
   { id: 'skinny', name: 'Skinny', border: '#00e640', kind: 'self', gives: 'slim', seconds: 6, symbol: '·', icon: './textures/thiner_green_a.png' },
-  { id: 'erase', name: 'Erase', border: '#00e640', kind: 'self', symbol: 'E', icon: './textures/fresh_canvas_blue_a.png' },
   { id: 'ghost', name: 'Ghost', border: '#00e640', kind: 'self', gives: 'ghost', seconds: 5, symbol: 'G', icon: './textures/invisible_green_a.png' },
   { id: 'sharp-self', name: 'Sharp Corners', corners: true, border: '#00e640', kind: 'self', gives: 'sharp', seconds: 5, symbol: '90', icon: './textures/corner_green_a.png' },
-  { id: 'diagonal-self', name: '45° Corners', corners: true, border: '#00e640', kind: 'self', gives: 'diagonal', seconds: 5, symbol: '45', icon: './textures/corner45_green_a.png' },
   { id: 'eraser-self', name: 'Eraser', border: '#00e640', kind: 'self', gives: 'eraser', seconds: 5, symbol: '○', icon: './textures/eraser_green_a.png' },
   // Force field with linear falloff that repels other players' headings.
   { id: 'magnet-self', name: 'Force Field', border: '#00e640', kind: 'self', gives: 'magnet', seconds: 3.5, symbol: '◎', icon: './textures/magnet_green_a.png' },
@@ -27,6 +26,9 @@ export const POWER_TYPES = [
   { id: 'diagonal-enemies', name: 'Enemy 45°', corners: true, border: '#ff2a2a', kind: 'enemy', gives: 'diagonal', seconds: 5, symbol: '45', icon: './textures/corner45_red_a.png' },
   // Disables steering for all opponents (go straight only) for a short time.
   { id: 'no-steer-enemies', name: 'No Steering', border: '#ff2a2a', kind: 'enemy', gives: 'nosteer', seconds: 1.25, symbol: '|', icon: './textures/pimmel_red_a.png' },
+  // Marks the leader among the others: a crash of that one gives everyone else a point.
+  { id: 'bounty', name: 'Bounty', border: '#ff2a2a', kind: 'enemy', symbol: '◎', icon: './textures/bounty_red_a.png' },
+  { id: 'erase', name: 'Erase', border: '#3399ff', kind: 'global', symbol: 'E', icon: './textures/fresh_canvas_blue_a.png' },
   { id: 'spawn-more', name: 'More', border: '#3399ff', kind: 'global', symbol: '+', icon: './textures/more_items_blue_a.png' },
   { id: 'wall-pass', name: 'Wall Pass', border: '#3399ff', kind: 'global', symbol: '↔', icon: './textures/through_wall_blue_a.png' },
   { id: 'switch', name: 'Switch', border: '#3399ff', kind: 'global', symbol: '⇄', icon: './textures/switch_blue_a.png' },
@@ -41,8 +43,6 @@ export const POWER_TYPES = [
   { id: 'shrink', roomy: true, name: 'Shrinking Arena', border: '#3399ff', kind: 'global', symbol: '□', icon: './textures/shrink_blue_a.png' },
   { id: 'carousel', name: 'Carousel', border: '#3399ff', kind: 'global', symbol: '↻', icon: './textures/carousel_blue_a.png' },
   { id: 'blackout', name: 'Blackout', border: '#3399ff', kind: 'global', symbol: '☾', icon: './textures/blackout_blue_a.png' },
-  // Marks the leader: a crash gives everyone else a point.
-  { id: 'bounty', name: 'Bounty', border: '#3399ff', kind: 'global', symbol: '◎', icon: './textures/bounty_blue_a.png' },
   { id: 'random', name: 'Random', border: '#e5c100', kind: 'self', symbol: '?', icon: './textures/random_a.png' }
 ];
 
@@ -153,7 +153,7 @@ export class PowerUpSystem {
     if (type.id === 'bomb') this.game.dropBomb(collector);
     if (type.id === 'black-hole') this.game.holes.open();
     if (['earthquake', 'shrink', 'carousel', 'blackout'].includes(type.id)) this.game.special.start(type.id);
-    if (type.id === 'bounty') this.game.placeBounty();
+    if (type.id === 'bounty') this.game.placeBounty(collector);
     if (type.id === 'switch') this.game.switchPlayers();
   }
 }
